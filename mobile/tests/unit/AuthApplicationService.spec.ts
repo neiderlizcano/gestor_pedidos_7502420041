@@ -435,6 +435,8 @@ describe('AuthApplicationService: vencimiento y plazos (temporizadores simulados
     const hung = deferred<AuthSession | null>();
     gateway.currentSession.mockReturnValueOnce(hung.promise);
     void service.revalidate().catch(() => undefined);
+    // Precondición: la revalidación ya está leyendo (retenida) cuando se pide el cierre
+    await vi.advanceTimersByTimeAsync(0);
     const closing = service.signOut().catch((error: unknown) => error);
     expect(service.state.status).toBe('signingOut');
 
@@ -465,6 +467,8 @@ describe('AuthApplicationService: barrera de cierre de sesión', () => {
     const late = deferred<AuthSession | null>();
     gateway.currentSession.mockReturnValueOnce(late.promise);
     const reading = service.revalidate();
+    // Precondición: la revalidación ya está leyendo (retenida) cuando se pide el cierre
+    await settle();
     const remote = deferred<RemoteSignOut>();
     gateway.signOut.mockImplementationOnce(async () => {
       gateway.stored = null;

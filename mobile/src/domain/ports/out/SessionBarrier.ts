@@ -1,30 +1,52 @@
 /**
- * Estado de la barrera de sesión provisional:
- * - absent: no hay marca (verificado). La sesión guardada, si existe, está confirmada.
- * - provisional: marca válida. La sesión guardada no está confirmada y nadie la restaura;
- *   ownedHere indica que la puso la operación en curso de este proceso.
+ * Estado de la barrera de sesión:
+ * - absent: no hay marca (verificado) y la sesión guardada, si existe, está confirmada.
+ * - provisional: marca válida o sesión etiquetada. La sesión no está confirmada (o se pidió
+ *   cerrarla) y nadie la restaura; ownedHere indica que es de la operación en curso.
+ * - recoveryRequired: sesión confirmada, pero una operación anterior terminó en TIMEOUT. El servicio
+ *   no concede acceso sin una recuperación explícita (recover). El SDK sí puede leerla: ocultársela
+ *   en mitad de un refresh le haría descartar los tokens rotados.
  * - uncertain: marca dañada (damaged) o imposible de leer (unreadable). Falla cerrado.
  */
 export type BarrierState =
   | { readonly kind: 'absent' }
   | { readonly kind: 'provisional'; readonly ownedHere: boolean }
+  | { readonly kind: 'recoveryRequired' }
   | { readonly kind: 'uncertain'; readonly cause: 'damaged' | 'unreadable' };
 
 /**
- * Barrera persistente que protege un login o registro hasta confirmarlo. La implementa el
- * mismo almacenamiento que usa el SDK, de modo que este no ve una sesión provisional ajena.
+ * Barrera persistente de la sesión. La implementa el mismo almacenamiento que usa el SDK, de modo
+ * que este no ve una sesión provisional ni en cierre.
  */
 export interface SessionBarrier {
   inspect(): Promise<BarrierState>;
   // Escribe y verifica una marca propia. Solo esta operación puede leer la sesión provisional
   arm(): Promise<void>;
-  // Retira la marca y comprueba que ya no está: desde aquí la sesión está confirmada
+  /**
+   * Confirma la sesión de la operación en curso. El punto de confirmación es la reescritura de la
+   * sesión sin etiqueta: si se completa, la sesión está confirmada y commit resuelve; si no, rechaza
+   * y la sesión sigue provisional (o su estado lo decide lo que quedó en disco).
+   */
   commit(): Promise<void>;
-  // Termina la operación sin confirmar: la marca (si sigue) vuelve a ocultar la sesión
+  // Termina la operación sin confirmar: la sesión vuelve a quedar oculta
   close(): void;
   /**
-   * Invalida una sesión provisional o incierta sin pasar por el proveedor: deja una marca,
-   * borra la sesión y lo comprueba, y solo entonces retira la marca. Lanza STORAGE si no puede.
+   * Invalida la sesión sin pasar por el proveedor: deja una marca, borra la sesión y lo comprueba,
+   * y solo entonces retira la marca. Lanza STORAGE si no puede.
    */
   invalidate(): Promise<void>;
+  /**
+   * Cierre de sesión pedido: deja en el acto una marca persistente (sin esperar a la cola), de modo
+   * que la sesión no se restaure aunque el cierre venza o el proceso termine. Resuelve true si la
+   * marca quedó verificada.
+   */
+  fenceForSignOut(): Promise<boolean>;
+  // El cierre en curso puede leer la sesión para revocarla en el servidor
+  openForSignOut(): void;
+  // Tras un TIMEOUT: la sesión guardada exige recuperación explícita, también tras reiniciar
+  requireRecovery(): Promise<void>;
+  // La recuperación terminó bien: la sesión vuelve a restaurarse con normalidad
+  clearRecovery(): Promise<void>;
+  // ¿Hay una sesión guardada, aunque esté oculta? Ante la duda, true
+  hasStoredSession(): Promise<boolean>;
 }

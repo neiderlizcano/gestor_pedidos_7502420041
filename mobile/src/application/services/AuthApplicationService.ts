@@ -41,6 +41,7 @@ const MAX_TIMER_MS = 2_147_483_647;
  */
 class ProcessSessionBarrier implements SessionBarrier {
   private armed = false;
+  constructor(private readonly readStored: () => Promise<unknown>) {}
   async inspect(): Promise<BarrierState> {
     return this.armed ? { kind: 'provisional', ownedHere: false } : { kind: 'absent' };
   }
@@ -53,6 +54,17 @@ class ProcessSessionBarrier implements SessionBarrier {
   close(): void {}
   async invalidate(): Promise<void> {
     this.armed = false;
+  }
+  async fenceForSignOut(): Promise<boolean> {
+    this.armed = true;
+    return true;
+  }
+  openForSignOut(): void {}
+  // Sin persistencia, la recuperación pendiente solo vive en memoria (awaitingRecovery)
+  async requireRecovery(): Promise<void> {}
+  async clearRecovery(): Promise<void> {}
+  async hasStoredSession(): Promise<boolean> {
+    return (await this.readStored().catch(() => undefined)) !== null;
   }
 }
 
@@ -99,9 +111,20 @@ class Operation {
  *   envía credenciales ni concede acceso.
  * - Sesión provisional: un login o registro escribe y verifica una barrera persistente antes de
  *   llamar al proveedor. El SDK usa un almacenamiento protegido que no le entrega una sesión
- *   provisional ajena ni incierta. La barrera solo se retira tras confirmar persistencia,
- *   vigencia y plazo; si el plazo vence mientras se retira, se vuelve a poner y se invalida.
- * - Tras un TIMEOUT, el acceso solo vuelve con una operación explícita que termine bien.
+ *   provisional ajena ni incierta.
+ *
+ * Invariantes (lo informado coincide con lo que restaura una instancia nueva):
+ * - I1 login/registro: el resultado es signedIn si y solo si la sesión quedó confirmada en disco.
+ *   El punto de confirmación es la reescritura de la sesión sin etiqueta; nada posterior la
+ *   convierte en error, y si esa escritura falla decide lo que quedó en disco.
+ * - I2 logout: desde que se pide, una marca persistente (escrita sin esperar a la cola) impide
+ *   restaurar la sesión, aunque el cierre venza o el proceso termine. Ningún plazo de otra
+ *   operación sustituye 'signingOut'.
+ * - I3 red: ninguna operación de red que pueda crear o renovar una sesión (login, registro,
+ *   refresh, renovación forzada) empieza con el plazo vencido. La revocación sí puede empezar
+ *   después: solo reduce el acceso y es parte de la limpieza.
+ * - I4 TIMEOUT: deja una marca persistente de recuperación; ninguna instancia concede acceso a esa
+ *   sesión sin una recuperación explícita (recover o un login nuevo) que termine bien.
  * - Renovación: los avisos del SDK solo releen lo guardado (sin renovar), así que
  *   TOKEN_REFRESHED nunca inicia otra renovación. La renovación forzada de una sesión sin
  *   vencimiento comprobable es, como mucho, una por operación no originada por un aviso.
@@ -133,7 +156,7 @@ export class AuthApplicationService implements AuthUseCases {
     this.now = options.now ?? (() => Date.now());
     this.operationTimeoutMs = options.operationTimeoutMs ?? 0;
     this.schedule = options.schedule ?? defaultSchedule;
-    this.barrier = options.sessionBarrier ?? new ProcessSessionBarrier();
+    this.barrier = options.sessionBarrier ?? new ProcessSessionBarrier(() => this.readStored());
   }
 
   get state(): SessionState {
@@ -179,16 +202,19 @@ export class AuthApplicationService implements AuthUseCases {
     this.signOuts.add(op);
     // Barrera inmediata: aunque el cierre espere en la cola, ya no se muestra nada privado
     this.apply({ status: 'signingOut' });
+    // I2: constancia persistente en el acto, sin esperar a la cola
+    const fenced = this.barrier.fenceForSignOut().catch(() => false);
     const finish = () => {
       this.signOuts.delete(op);
       // Venció en espera: la intención de salir se mantiene y el próximo intento invalida
       if (op.status === 'cancelled') this.pendingInvalidation = true;
       // Defensa: la barrera nunca queda puesta sin un cierre en curso
       if (this.signOuts.size === 0 && this.current.status === 'signingOut') {
-        this.apply({ status: 'unavailable', reason: 'STORAGE' });
+        const timedOut = op.status === 'cancelled' || op.status === 'abandoned';
+        this.apply({ status: 'unavailable', reason: timedOut ? 'TIMEOUT' : 'STORAGE' });
       }
     };
-    return this.enqueue(() => this.runSignOut(), { op, onFinish: finish });
+    return this.enqueue(() => this.runSignOut(fenced), { op, onFinish: finish });
   }
 
   subscribe(listener: SessionStateListener): () => void {
@@ -267,6 +293,7 @@ export class AuthApplicationService implements AuthUseCases {
    * renovarla) y se invalida en el almacenamiento. Si no se puede, queda bloqueada.
    */
   private async rejectProvisional(stored: AuthSession | null, error: AuthError): Promise<never> {
+    // Revocación de la sesión que no se confirma (solo reduce el acceso: vale también fuera de plazo)
     if (stored && isSessionValidAt(stored, this.now())) await this.gateway.signOut().catch(() => undefined);
     await this.invalidateProvisional();
     // Persistencia o barrera sin confirmar: se mantiene el bloqueo hasta reintentar la invalidación
@@ -283,15 +310,27 @@ export class AuthApplicationService implements AuthUseCases {
     }
   }
 
-  private async runSignOut(): Promise<SignOutResult> {
+  private async runSignOut(fenced: Promise<boolean>): Promise<SignOutResult> {
     this.pendingInvalidation = true;
+    const isFenced = await fenced;
     let remoteSignOut: RemoteSignOut;
+    // La marca del cierre oculta la sesión; este cierre la lee solo para revocarla
+    if (isFenced) this.barrier.openForSignOut();
     try {
       remoteSignOut = await this.gateway.signOut();
     } catch (error) {
-      // Solo llega aquí un fallo del borrado local: se mantiene el bloqueo
+      // Solo llega aquí un fallo del borrado local: la marca (si quedó) mantiene el bloqueo
       this.publish({ status: 'unavailable', reason: 'STORAGE' });
       throw isAuthError(error) && error.code === 'STORAGE' ? error : storageError();
+    } finally {
+      this.barrier.close();
+    }
+    // Borrado comprobado sin el proveedor y retirada de las marcas
+    try {
+      await this.barrier.invalidate();
+    } catch {
+      this.publish({ status: 'unavailable', reason: 'STORAGE' });
+      throw storageError();
     }
     // El cierre se confirma leyendo de nuevo lo guardado
     let stored: AuthSession | null;
@@ -319,7 +358,8 @@ export class AuthApplicationService implements AuthUseCases {
     if (this.current.status === 'signedIn') throw conflict();
     // Con un cierre pendiente el estado visible es 'signingOut': decide lo guardado.
     // Así otra cuenta no reemplaza en silencio a la que se está cerrando.
-    if (this.signOuts.size > 0 && (await this.readStored().catch(() => undefined)) !== null) throw conflict();
+    // La sesión que se cierra está oculta: se pregunta al almacenamiento sin abrirla
+    if (this.signOuts.size > 0 && (await this.barrier.hasStoredSession())) throw conflict();
   }
 
   private async callProvider<T>(call: () => Promise<T>): Promise<T> {
@@ -343,10 +383,13 @@ export class AuthApplicationService implements AuthUseCases {
    * invalida en lugar de restaurarse; si la barrera no se puede leer, no se restaura ni se borra.
    */
   private async reconcile(op: Operation): Promise<SessionState> {
+    // Con un cierre pedido, lo decide ese cierre (que además revoca la sesión en el servidor)
+    if (this.signOuts.size > 0) return this.current;
     const barrier = await this.barrier.inspect();
     if (barrier.kind === 'uncertain' && barrier.cause === 'unreadable') {
       return this.publish({ status: 'unavailable', reason: 'STORAGE' });
     }
+    if (barrier.kind === 'recoveryRequired') return this.reconcileRecovery(op);
     if (barrier.kind !== 'absent') {
       // Nunca confirmada (o sin poder saberlo): no se restaura
       try {
@@ -364,8 +407,11 @@ export class AuthApplicationService implements AuthUseCases {
       }
     }
     let stored: AuthSession | null;
+    const options = this.readOptions(op);
+    // I3: una lectura del proveedor puede renovar por red
+    if (options.source !== 'storage') this.assertBeforeProvider(op);
     try {
-      stored = await this.gateway.currentSession(this.readOptions(op));
+      stored = await this.gateway.currentSession(options);
     } catch (error) {
       // Sin red la sesión guardada se conserva; el estado no da acceso privado
       const reason = isAuthError(error) ? error.code : 'UNKNOWN';
@@ -380,6 +426,34 @@ export class AuthApplicationService implements AuthUseCases {
   }
 
   /**
+   * I4: sesión confirmada pendiente de recuperación tras un TIMEOUT. Solo una operación explícita
+   * la lee a través del proveedor (que la renueva si hace falta) y concede acceso; si termina con
+   * una sesión vigente, se retira la marca. Las demás no conceden acceso ni usan la red.
+   */
+  private async reconcileRecovery(op: Operation): Promise<SessionState> {
+    if (op.kind !== 'explicit') {
+      this.awaitingRecovery = true;
+      return this.publish({ status: 'unavailable', reason: 'TIMEOUT' });
+    }
+    const options = this.readOptions(op);
+    this.assertBeforeProvider(op);
+    let stored: AuthSession | null;
+    try {
+      stored = await this.gateway.currentSession(options);
+    } catch (error) {
+      const reason = isAuthError(error) ? error.code : 'UNKNOWN';
+      this.publish({ status: 'unavailable', reason });
+      throw error;
+    }
+    const next = this.toState(stored);
+    if (next.status === 'signedIn') {
+      // Si no se puede retirar la marca, la próxima apertura vuelve a pedir recuperación
+      await this.barrier.clearRecovery().catch(() => undefined);
+    }
+    return this.publish(next);
+  }
+
+  /**
    * Cómo se lee la sesión en una reconciliación:
    * - aviso del SDK: solo lo guardado, sin renovar (TOKEN_REFRESHED no inicia otra renovación);
    * - resto: el SDK (que renueva un token vencido) y, como mucho, una renovación forzada.
@@ -388,7 +462,8 @@ export class AuthApplicationService implements AuthUseCases {
     if (op.kind === 'event' || this.pendingInvalidation) return { source: 'storage' };
     const force = !op.forcedRefreshUsed;
     op.forcedRefreshUsed = true;
-    return { source: 'provider', forceRefreshIfUnverifiable: force };
+    // I3: la renovación forzada solo empieza dentro del plazo
+    return { source: 'provider', forceRefreshIfUnverifiable: force, canUseNetwork: () => !this.isExpired(op) };
   }
 
   // Una sesión vencida o sin vencimiento comprobable no se presenta como vigente (ni se borra)
@@ -427,7 +502,7 @@ export class AuthApplicationService implements AuthUseCases {
   private assertBeforeProvider(op: Operation): void {
     if (!this.isAbandoned(op)) return;
     op.status = 'abandoned';
-    this.markTimedOut();
+    this.markTimedOut(op);
     throw notSentError();
   }
 
@@ -447,7 +522,7 @@ export class AuthApplicationService implements AuthUseCases {
     // Plazo al iniciar: el temporizador pudo retrasarse
     if (this.isExpired(op)) {
       op.status = 'cancelled';
-      this.markTimedOut();
+      this.markTimedOut(op);
       onFinish?.();
       throw cancelledError();
     }
@@ -458,7 +533,7 @@ export class AuthApplicationService implements AuthUseCases {
       // Plazo al completar: fuera de plazo el resultado no vale (salvo una sesión ya confirmada)
       if (!op.committed && this.isAbandoned(op)) {
         op.status = 'abandoned';
-        this.markTimedOut();
+        this.markTimedOut(op);
         throw timeoutError();
       }
       // Una operación explícita que termina bien es la recuperación tras un TIMEOUT
@@ -483,7 +558,7 @@ export class AuthApplicationService implements AuthUseCases {
         settled = true;
         const wasQueued = op.status === 'queued';
         op.status = wasQueued ? 'cancelled' : 'abandoned';
-        this.markTimedOut();
+        this.markTimedOut(op);
         if (wasQueued) onFinish?.();
         reject(wasQueued ? cancelledError() : timeoutError());
       }, Math.max(deadlineAt - this.now(), 0));
@@ -505,9 +580,16 @@ export class AuthApplicationService implements AuthUseCases {
   }
 
   // Resultado incierto: sin acceso privado hasta una recuperación explícita
-  private markTimedOut(): void {
+  private markTimedOut(op: Operation): void {
+    // Una lectura por aviso del SDK no tiene a nadie esperando ni usa la red: vencida, solo se descarta
+    if (op.kind === 'event') return;
     this.awaitingRecovery = true;
+    // I4: también tras reiniciar (si no se puede escribir, al menos este proceso la exige)
+    void this.barrier.requireRecovery().catch(() => undefined);
     if (this.current.status === 'unavailable' && this.current.reason === 'STORAGE') return;
+    // I2: con un cierre pedido, su estado no lo sustituye el plazo de otra operación
+    const otherClosing = [...this.signOuts].some((closing) => closing !== op);
+    if (otherClosing && this.current.status === 'signingOut') return;
     this.apply({ status: 'unavailable', reason: 'TIMEOUT' });
   }
 

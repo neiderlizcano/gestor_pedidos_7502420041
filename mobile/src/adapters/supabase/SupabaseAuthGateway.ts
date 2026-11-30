@@ -47,6 +47,8 @@ export class SupabaseAuthGateway implements AuthGateway {
     if (options.source === 'storage' && this.readStoredSession) return this.peekStored();
     const session = toDomainSession(await this.readSession(() => this.auth.getSession()));
     if (!session || session.expiresAt !== null || !options.forceRefreshIfUnverifiable) return session;
+    // Fuera de plazo no se inicia la renovación: la sesión sigue sin vencimiento comprobable
+    if (options.canUseNetwork && !options.canUseNetwork()) return session;
     // Vencimiento ausente o inválido: el SDK la daría por vigente y nunca la renovaría.
     // Solo si quien llama lo permite, una única renovación; un fallo de red conserva el refresh token.
     return toDomainSession(await this.readSession(() => this.auth.refreshSession()));

@@ -124,16 +124,19 @@ describe('GuardedSessionStore: escritura, confirmación e invalidación', () => 
     const order: string[] = [];
     const setItem = store.setItem.bind(store);
     const removeItem = store.removeItem.bind(store);
+    // Tres registros: sesión, marca aparte y marca de recuperación (tras un TIMEOUT)
+    const label = (key: string) => (key === BARRIER ? 'barrera' : key === `${SESSION}:recovery` ? 'recuperación' : 'sesión');
     vi.spyOn(store, 'setItem').mockImplementation(async (key, value) => {
-      order.push(`set:${key === BARRIER ? 'barrera' : 'sesión'}`);
+      order.push(`set:${label(key)}`);
       return setItem(key, value);
     });
     vi.spyOn(store, 'removeItem').mockImplementation(async (key) => {
-      order.push(`remove:${key === BARRIER ? 'barrera' : 'sesión'}`);
+      order.push(`remove:${label(key)}`);
       return removeItem(key);
     });
     await guarded.invalidate();
-    expect(order).toEqual(['set:barrera', 'remove:sesión', 'remove:barrera']);
+    // Marca antes de borrar la sesión; las marcas solo se retiran con la sesión ya borrada
+    expect(order).toEqual(['set:barrera', 'remove:sesión', 'remove:barrera', 'remove:recuperación']);
     expect(store.disk.size).toBe(0);
   });
 
@@ -268,5 +271,102 @@ describe('GuardedSessionStore: etiqueta provisional en el propio registro de ses
     // Fuera de una operación, lo que escribe el SDK (p. ej. al renovar) queda sin etiqueta
     await guarded.setItem(SESSION, plain);
     expect(store.disk.get(SESSION)).toBe(plain);
+  });
+});
+
+describe('GuardedSessionStore: cierre pedido, recuperación pendiente y punto de confirmación', () => {
+  const plain = '{"access_token":"t","user":{"id":"a"}}';
+  const RECOVERY = `${SESSION}:recovery`;
+
+  it('fenceForSignOut: en el acto la sesión deja de ser restaurable, también para otra instancia', async () => {
+    const { store, guarded } = guard();
+    store.disk.set(SESSION, plain);
+    await expect(guarded.fenceForSignOut()).resolves.toBe(true);
+    await expect(guarded.getItem(SESSION)).resolves.toBeNull();
+    const reopened = new GuardedSessionStore(new ControlledStore(store.disk), SESSION, BARRIER);
+    await expect(reopened.inspect()).resolves.toEqual({ kind: 'provisional', ownedHere: false });
+    // Solo el cierre la lee para revocarla
+    guarded.openForSignOut();
+    await expect(guarded.getItem(SESSION)).resolves.toBe(plain);
+    guarded.close();
+    await expect(guarded.getItem(SESSION)).resolves.toBeNull();
+  });
+
+  it('fenceForSignOut informa si la marca no pudo quedar verificada', async () => {
+    const { store, guarded } = guard();
+    store.failSet = (key) => key === BARRIER;
+    await expect(guarded.fenceForSignOut()).resolves.toBe(false);
+  });
+
+  it('recuperación pendiente: el servicio la ve; el SDK puede seguir leyendo (y renovando) la sesión', async () => {
+    const { store, guarded } = guard();
+    store.disk.set(SESSION, plain);
+    await guarded.requireRecovery();
+    const reopened = new GuardedSessionStore(new ControlledStore(store.disk), SESSION, BARRIER);
+    await expect(reopened.inspect()).resolves.toEqual({ kind: 'recoveryRequired' });
+    await expect(reopened.getItem(SESSION)).resolves.toBe(plain);
+    await reopened.clearRecovery();
+    await expect(reopened.inspect()).resolves.toEqual({ kind: 'absent' });
+  });
+
+  it('una marca de recuperación dañada o ilegible falla cerrado', async () => {
+    const { store, guarded } = guard();
+    store.disk.set(SESSION, plain);
+    store.disk.set(RECOVERY, 'basura');
+    await expect(guarded.inspect()).resolves.toEqual({ kind: 'recoveryRequired' });
+    store.failGet = (key) => key === RECOVERY;
+    await expect(guarded.inspect()).resolves.toEqual({ kind: 'uncertain', cause: 'unreadable' });
+  });
+
+  it('un login fallido sin sesión nueva no retira la recuperación pendiente de la sesión anterior', async () => {
+    const { store, guarded } = guard();
+    store.disk.set(SESSION, plain);
+    store.disk.set(RECOVERY, 'recovery-v1');
+    await guarded.arm();
+    await guarded.commit();
+    expect(store.disk.get(RECOVERY)).toBe('recovery-v1');
+  });
+
+  it('confirmar la sesión propia retira la recuperación pendiente anterior', async () => {
+    const { store, guarded } = guard();
+    store.disk.set(RECOVERY, 'recovery-v1');
+    await guarded.arm();
+    await guarded.setItem(SESSION, plain);
+    await guarded.commit();
+    expect(store.disk.has(RECOVERY)).toBe(false);
+    expect(store.disk.get(SESSION)).toBe(plain);
+  });
+
+  it('punto de confirmación: si la escritura «falla» pero llegó a disco, la sesión está confirmada', async () => {
+    const { store, guarded } = guard();
+    await guarded.arm();
+    await guarded.setItem(SESSION, plain);
+    const write = store.setItem.bind(store);
+    vi.spyOn(store, 'setItem').mockImplementation(async (key, value) => {
+      await write(key, value);
+      if (key === SESSION) throw new Error('confirmación no verificada');
+    });
+    await expect(guarded.commit()).resolves.toBeUndefined();
+    expect(store.disk.get(SESSION)).toBe(plain);
+  });
+
+  it('punto de confirmación: si la escritura no llegó, la sesión sigue provisional y commit rechaza', async () => {
+    const { store, guarded } = guard();
+    await guarded.arm();
+    await guarded.setItem(SESSION, plain);
+    store.failSet = (key) => key === SESSION;
+    await expect(guarded.commit()).rejects.toMatchObject({ code: 'STORAGE' });
+    const reopened = new GuardedSessionStore(new ControlledStore(store.disk), SESSION, BARRIER);
+    await expect(reopened.getItem(SESSION)).resolves.toBeNull();
+  });
+
+  it('tras confirmar, un fallo de lectura posterior no la vuelve provisional', async () => {
+    const { store, guarded } = guard();
+    await guarded.arm();
+    await guarded.setItem(SESSION, plain);
+    await guarded.commit();
+    store.failGet = (key) => key === SESSION;
+    const reopened = new GuardedSessionStore(new ControlledStore(store.disk), SESSION, BARRIER);
+    await expect(reopened.getItem(SESSION)).resolves.toBe(plain);
   });
 });
