@@ -13,16 +13,17 @@ import { authUseCases } from './bootstrap/auth-container';
 import { isAuthError } from './domain/exceptions/AuthError';
 import './presentation/theme/variables.css';
 
-const router = createAppRouter();
+const router = createAppRouter(authUseCases);
 const app = createApp(App)
   .provide(USE_CASES, useCases)
   .provide(AUTH_USE_CASES, authUseCases)
   .use(IonicVue, { mode: 'md' })
   .use(router);
 
-// Recupera la sesión guardada sin bloquear la primera pantalla; solo se registra el código
+// Recupera la sesión guardada; las guardas esperan a que termine. Solo se registra el código
 void authUseCases.initialize().catch((error: unknown) => {
   console.warn('Sesión no recuperada:', isAuthError(error) ? error.code : 'UNKNOWN');
 });
 
+// Mientras tanto, index.html muestra un indicador de carga dentro de #app
 void router.isReady().then(() => app.mount('#app'));

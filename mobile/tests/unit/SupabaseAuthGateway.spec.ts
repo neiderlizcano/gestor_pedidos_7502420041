@@ -1,7 +1,7 @@
 import { AuthApiError, AuthRetryableFetchError, AuthSessionMissingError } from '@supabase/supabase-js';
 import type { Session } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
-import { SupabaseAuthGateway, type SupabaseAuthApi } from '../../src/adapters/supabase/SupabaseAuthGateway';
+import { SupabaseAuthGateway, toDomainSession, type SupabaseAuthApi } from '../../src/adapters/supabase/SupabaseAuthGateway';
 import { toAuthError } from '../../src/adapters/supabase/supabase-errors';
 import { AuthError } from '../../src/domain/exceptions/AuthError';
 
@@ -17,6 +17,7 @@ function fakeAuth(overrides: Partial<Record<keyof SupabaseAuthApi, unknown>> = {
   const unsubscribe = vi.fn();
   const auth = {
     getSession: vi.fn(async () => ({ data: { session: sdkSession }, error: null })),
+    refreshSession: vi.fn(async () => ({ data: { session: sdkSession, user: sdkSession.user }, error: null })),
     signInWithPassword: vi.fn(async () => ({ data: { session: sdkSession, user: sdkSession.user }, error: null })),
     signOut: vi.fn(async () => ({ error: null })),
     onAuthStateChange: vi.fn((cb: typeof callback) => {
@@ -124,5 +125,82 @@ describe('toAuthError', () => {
   it('no copia el mensaje original del servidor', () => {
     const mapped = toAuthError(apiError(400, 'invalid_credentials', 'detalle con usuario@correo.co'));
     expect(mapped.message).not.toContain('usuario@correo.co');
+  });
+});
+
+describe('SupabaseAuthGateway: vencimiento de la sesión', () => {
+  const withExpiry = (expires_at: unknown) => ({ ...sdkSession, expires_at }) as unknown as Session;
+
+  it.each([
+    ['ausente (null)', null],
+    ['undefined', undefined],
+    ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
+    ['texto', '1700000000'],
+    ['cero', 0],
+    ['desborda al pasar a ms', 1e306],
+  ])('un vencimiento %s se trata como no verificable (null), nunca como permanente', (_name, value) => {
+    expect(toDomainSession(withExpiry(value))?.expiresAt).toBeNull();
+  });
+
+  it('un vencimiento finito se convierte a milisegundos', () => {
+    expect(toDomainSession(withExpiry(1_700_000_000))?.expiresAt).toBe(1_700_000_000_000);
+  });
+
+  it('un número negativo o pasado es comprobable y está vencido: lo renueva el SDK, no una renovación forzada', () => {
+    expect(toDomainSession(withExpiry(-5))?.expiresAt).toBe(-5_000);
+    expect(toDomainSession(withExpiry(1))?.expiresAt).toBe(1_000);
+  });
+
+  it('con vencimiento válido no pide renovaciones', async () => {
+    const { auth, raw } = fakeAuth();
+    await new SupabaseAuthGateway(auth).currentSession();
+    expect(raw.refreshSession).not.toHaveBeenCalled();
+  });
+
+  it('sin permiso de quien llama no fuerza ninguna renovación (p. ej. tras un aviso del SDK)', async () => {
+    const { auth, raw } = fakeAuth({
+      getSession: vi.fn(async () => ({ data: { session: withExpiry(null) }, error: null })),
+    });
+    await expect(new SupabaseAuthGateway(auth).currentSession()).resolves.toMatchObject({ expiresAt: null });
+    expect(raw.refreshSession).not.toHaveBeenCalled();
+  });
+
+  it('sin vencimiento comprobable y con permiso pide una única renovación al SDK y devuelve la renovada', async () => {
+    const renewed = withExpiry(1_800_000_000);
+    const { auth, raw } = fakeAuth({
+      getSession: vi.fn(async () => ({ data: { session: withExpiry(null) }, error: null })),
+      refreshSession: vi.fn(async () => ({ data: { session: renewed, user: renewed.user }, error: null })),
+    });
+    await expect(new SupabaseAuthGateway(auth).currentSession({ forceRefreshIfUnverifiable: true })).resolves.toEqual({
+      user: { id: 'u1', email: 'u1@test.co' },
+      expiresAt: 1_800_000_000_000,
+    });
+    expect(raw.refreshSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('si la renovación falla por red, se informa NETWORK (el SDK conserva el refresh token)', async () => {
+    const { auth, raw } = fakeAuth({
+      getSession: vi.fn(async () => ({ data: { session: withExpiry(Number.POSITIVE_INFINITY) }, error: null })),
+      refreshSession: vi.fn(async () => ({ data: { session: null, user: null }, error: new AuthRetryableFetchError('offline', 0) })),
+    });
+    await expect(new SupabaseAuthGateway(auth).currentSession({ forceRefreshIfUnverifiable: true })).rejects.toMatchObject({ code: 'NETWORK' });
+    expect(raw.refreshSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('si el servidor rechaza la renovación, no hay sesión', async () => {
+    const { auth } = fakeAuth({
+      getSession: vi.fn(async () => ({ data: { session: withExpiry(null) }, error: null })),
+      refreshSession: vi.fn(async () => ({ data: { session: null, user: null }, error: apiError(400, 'refresh_token_not_found') })),
+    });
+    await expect(new SupabaseAuthGateway(auth).currentSession({ forceRefreshIfUnverifiable: true })).resolves.toBeNull();
+  });
+
+  it('si la renovada tampoco trae vencimiento válido, sigue sin ser verificable', async () => {
+    const { auth } = fakeAuth({
+      getSession: vi.fn(async () => ({ data: { session: withExpiry(null) }, error: null })),
+      refreshSession: vi.fn(async () => ({ data: { session: withExpiry(null), user: sdkSession.user }, error: null })),
+    });
+    await expect(new SupabaseAuthGateway(auth).currentSession({ forceRefreshIfUnverifiable: true })).resolves.toMatchObject({ expiresAt: null });
   });
 });

@@ -1,5 +1,6 @@
 import { isAuthApiError, isAuthError as isSupabaseAuthError, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { AuthError, isAuthError } from '../../domain/exceptions/AuthError';
+import { AUTH_TIMEOUT_MESSAGE } from './auth-fetch';
 
 const SESSION_CODES = new Set([
   'session_expired',
@@ -9,10 +10,22 @@ const SESSION_CODES = new Set([
   'bad_jwt',
 ]);
 
+const EXISTING_ACCOUNT_CODES = new Set(['user_already_exists', 'email_exists']);
+
+// Correo ya registrado: el registro lo trata como pendiente para no revelar que existe
+export function isExistingAccountError(error: unknown): boolean {
+  return isSupabaseAuthError(error) && EXISTING_ACCOUNT_CODES.has(error.code ?? '');
+}
+
 // Traduce errores del SDK sin copiar su mensaje, que podría incluir datos de la cuenta
 export function toAuthError(error: unknown): AuthError {
   if (isAuthError(error)) return error;
-  if (isAuthRetryableFetchError(error)) return new AuthError('NETWORK', 'No se pudo contactar al servicio de autenticación.');
+  if (isAuthRetryableFetchError(error)) {
+    // El transporte de Auth marca así el plazo agotado (ver auth-fetch.ts)
+    return error.message === AUTH_TIMEOUT_MESSAGE
+      ? new AuthError('TIMEOUT', 'El servicio de autenticación tardó demasiado en responder.')
+      : new AuthError('NETWORK', 'No se pudo contactar al servicio de autenticación.');
+  }
   if (!isSupabaseAuthError(error)) return new AuthError('UNKNOWN', 'Error inesperado de autenticación.');
 
   const code = error.code ?? '';
@@ -20,6 +33,16 @@ export function toAuthError(error: unknown): AuthError {
     return new AuthError('INVALID_CREDENTIALS', 'Correo o contraseña incorrectos.');
   }
   if (code === 'email_not_confirmed') return new AuthError('EMAIL_NOT_CONFIRMED', 'El correo aún no está confirmado.');
+  // Registro
+  if (code === 'weak_password' || error.name === 'AuthWeakPasswordError') {
+    return new AuthError('WEAK_PASSWORD', 'La contraseña no cumple los requisitos del servicio.');
+  }
+  if (code === 'email_address_invalid' || code === 'email_address_not_authorized') {
+    return new AuthError('INVALID_EMAIL', 'El servicio no acepta ese correo.');
+  }
+  if (code === 'signup_disabled' || code === 'email_provider_disabled') {
+    return new AuthError('SIGNUP_DISABLED', 'El registro no está disponible.');
+  }
   if (error.status === 429 || code.startsWith('over_')) {
     return new AuthError('RATE_LIMITED', 'Demasiados intentos. Espera un momento.');
   }

@@ -119,7 +119,7 @@ Los archivos publicables se entregan mediante operaciones Git revisadas. No se i
 
 ## Unidad 4 — Cliente Ionic Vue (`mobile/`)
 
-Infraestructura inicial del cliente multiplataforma. Por ahora la pantalla de inicio comprueba `GET /actuator/health` del backend en Render y muestra el resultado; las funciones de pedidos y perfil se incorporarán en los siguientes cortes. El proyecto nativo de Capacitor está en `mobile/android/` y es independiente del proyecto Kotlin de Unidad 3 en `android/`.
+Cliente multiplataforma con inicio de sesión, registro y navegación autenticada sobre Supabase Auth, y una pantalla pública de diagnóstico que comprueba `GET /actuator/health` del backend en Render. Las funciones de pedidos y perfil se incorporarán en los siguientes cortes. El proyecto nativo de Capacitor está en `mobile/android/` y es independiente del proyecto Kotlin de Unidad 3 en `android/`.
 
 ### Arquitectura
 
@@ -129,7 +129,7 @@ mobile/src/
   application/   Puertos de entrada (casos de uso) y servicios de salud y sesión
   adapters/      HTTP, Supabase Auth y almacenamiento de sesión (memoria y Android cifrado)
   bootstrap/     Configuración pública y composición de dependencias
-  presentation/  App, router, vistas Ionic, tema y mensajes
+  presentation/  App, router, vistas Ionic, tema y mensajes; auth/ con guardas, formularios y avisos
 mobile/tests/    Pruebas unitarias con Vitest
 ```
 
@@ -180,11 +180,13 @@ Leer el payload del JWT solo indica qué tipo de clave declara; no comprueba su 
 
 ### Autenticación y almacenamiento de sesión
 
-Infraestructura preparada en C4-03B; las pantallas de inicio de sesión llegan en el siguiente corte.
+Infraestructura de C4-03B, usada por las pantallas de C4-03C (ver [Pantallas de acceso y navegación](#pantallas-de-acceso-y-navegación)).
 
 - **Contratos:** `AuthGateway` y `SessionStore` (dominio), `AuthUseCases` y `AuthApplicationService` (aplicación).
-  - **Estados de sesión:** `initializing`, `signedOut`, `signedIn` y `unavailable`. Este último indica que no se pudo confirmar lo guardado, por red o por almacenamiento, y sin él no hay acceso privado.
-  - **Códigos de `AuthError`:** `INVALID_CREDENTIALS`, `EMAIL_NOT_CONFIRMED`, `RATE_LIMITED`, `SESSION_EXPIRED`, `CONFLICT`, `NETWORK`, `STORAGE`, `MISCONFIGURED` y `UNKNOWN`.
+  - **Estados de sesión:** `initializing`, `signedOut`, `signedIn`, `refreshing`, `signingOut` y `unavailable`. `refreshing` indica que el token de acceso venció y se está renovando. `signingOut` indica que se pidió cerrar sesión y aún no se verificó. `unavailable` indica que no se pudo confirmar lo guardado, por red, plazo o almacenamiento. En ninguno de ellos hay acceso privado.
+  - **Vencimiento verificable:** solo da acceso una sesión con `expiresAt` finito y futuro. `null` significa «no verificable», nunca «sin vencimiento»: si el SDK guarda `expires_at` ausente, `0`, `NaN`, `Infinity`, texto o un valor que desborda al pasarlo a milisegundos, el adaptador lo convierte en `null`. Como el SDK la daría por vigente y nunca la renovaría, se le pide **una única** renovación forzada (`refreshSession`) por intento: arranque, revalidación o «Reintentar». Un número negativo o pasado sí es comprobable (está vencido) y lo renueva el propio SDK al leerlo. El SDK es la **única autoridad** que renueva tokens.
+  - **Sin ciclos:** los avisos del SDK (`TOKEN_REFRESHED`, `SIGNED_IN`…) solo leen lo guardado a través del almacenamiento protegido, sin llamar a `getSession`. Así un aviso nunca provoca otra renovación, aunque el servidor devuelva una y otra vez un vencimiento vencido o no comprobable. Sin red, el acceso sigue bloqueado y el refresh token se conserva; si el servidor rechaza el refresh token, el SDK descarta la sesión. Una sesión vencida o no verificable queda `unavailable/SESSION_EXPIRED` sin borrarse.
+  - **Códigos de `AuthError`:** `INVALID_CREDENTIALS`, `EMAIL_NOT_CONFIRMED`, `RATE_LIMITED`, `SESSION_EXPIRED`, `CONFLICT`, `WEAK_PASSWORD`, `INVALID_EMAIL`, `SIGNUP_DISABLED`, `NETWORK`, `TIMEOUT`, `STORAGE`, `MISCONFIGURED` y `UNKNOWN`.
 - **Supabase:** `@supabase/supabase-js` 2.119 solo se usa dentro de `adapters/supabase/`.
   - El SDK guarda la sesión mediante el `SessionStore` elegido y es el único que renueva el JWT (`autoRefreshToken`).
   - En Android, la renovación se pausa en segundo plano y se reanuda al volver, con `@capacitor/app`.
@@ -192,9 +194,36 @@ Infraestructura preparada en C4-03B; las pantallas de inicio de sesión llegan e
 - **Clave de almacenamiento:** incluye el identificador del proyecto (`gestor-pedidos-auth:<ref>`), así que una sesión de otro proyecto no se reutiliza.
 - **Concurrencia:**
   - **Cola de operaciones:** `AuthApplicationService` ejecuta inicializar, entrar, salir y reconciliar de una en una. Sin esa cola, el SDK deja ganar a la respuesta más tardía, lo que se reproduce en `auth-sdk-integration.spec.ts`.
-  - **Cambio de cuenta:** entrar con otra cuenta sin cerrar la actual se rechaza con `CONFLICT`.
+  - **Cambio de cuenta:** entrar con otra cuenta sin cerrar la actual se rechaza con `CONFLICT`, también si el cierre ya se pidió pero sigue guardada la sesión anterior.
   - **Estado visible:** se deriva siempre de `getSession()`. Los eventos del SDK solo programan una nueva lectura; nunca se usa la sesión que traen.
   - **Renovación durante un cierre:** la resuelve el propio SDK con su *commit guard*, que descarta los tokens rotados si el almacenamiento cambió (`AuthRefreshDiscardedError`). No hay un segundo gestor de renovación.
+- **Sesión provisional (barrera persistente):** un login o registro no confirmado nunca se restaura, ni en otra instancia ni tras reiniciar.
+  - **Dónde se aplica:** en el almacenamiento que usa **directamente** el SDK (`adapters/storage/GuardedSessionStore.ts`), no solo en el servicio. `createSupabaseAuth` es el único cableado: el SDK, la pasarela y el servicio comparten esa instancia. Para la clave de sesión, el SDK solo recibe el valor si la barrera está ausente y verificada, o si la marca es de la operación en curso en este proceso. En cualquier otro caso recibe `null`, así que no puede leer, restaurar ni renovar una sesión provisional, tampoco al crearse el cliente. El almacén nunca llama al SDK.
+  - **Estados de la barrera:** `absent` (verificada), `provisional` (marca `provisional-v1:<id>` con formato estricto, propia o ajena) e `uncertain` (dañada o ilegible). Ante incertidumbre falla cerrado: no se restaura nada.
+  - **Corrupción en Android:** el puerto `SessionStore` se amplió con `readItem`, que distingue `absent`, `present` y `damaged`. En Android, `recovered: true` del plugin es `damaged`. El plugin solo lo informa en la lectura que descarta el archivo, así que al verlo se escribe otra marca en el acto y el proceso la recuerda hasta invalidar. `getItem` no cambia para el SDK.
+  - **Exclusión:** al arrancar, el SDK lee la sesión mientras `initialize()` inspecciona la barrera. Todas las operaciones sobre la barrera, incluida la comprobación y la lectura de la sesión para el SDK, se ejecutan de una en una. Sin esto, una segunda lectura caía justo después del descarte de la marca dañada, la veía «ausente» y, si además fallaba la escritura de la marca de reemplazo, la siguiente apertura restauraba la sesión. Lo cubren `auth-provisional.spec.ts` (casos 7 y 8) y `GuardedSessionStore.spec.ts`.
+  - **Etiqueta en el propio registro de sesión:** mientras una operación tiene la barrera, la sesión que escribe el SDK se guarda como la marca, un salto de línea y el valor del SDK, en el mismo registro y con la misma escritura cifrada del plugin. El carácter provisional viaja así con los datos: aunque la marca aparte se pierda (dañada y descartada) y además no se pueda reponer ni borrar la sesión, el registro sigue siendo provisional y ninguna instancia posterior lo restaura. Una sesión sin etiqueta (incluido el formato de C4-03B) y sin marca es una sesión confirmada.
+  - **Punto de confirmación único:** la confirmación de un login o registro empieza solo si el plazo no ha vencido. Desde ese momento el plazo ya no la interrumpe: quien llama recibe el resultado real (éxito o error), nunca un `TIMEOUT` de una sesión que pueda quedar confirmada. La confirmación retira la marca y después reescribe la sesión sin etiqueta con escritura verificada. Esa reescritura atómica es el punto de confirmación: un cierre inesperado antes deja la sesión etiquetada (no restaurable) y después, confirmada. Lo cubre `auth-residual-risks.spec.ts`, comprobando siempre después de reabrir el almacenamiento.
+  - **Límite (no es un defecto de diseño):**
+    - si el almacenamiento no completa ninguna operación persistente (no puede escribir la etiqueta ni la marca), no se puede dejar constancia de nada. En ese caso el login falla antes de enviar credenciales o la sesión no llega a guardarse;
+    - si una operación de almacenamiento no responde nunca durante la confirmación, quien llama espera esa respuesta en lugar de recibir `TIMEOUT`, porque informar `TIMEOUT` sin saber si la sesión quedó confirmada sería incoherente;
+    - el cifrado protege los datos en reposo, pero no puede evitar que un almacenamiento defectuoso confirme una escritura que luego pierde.
+  - **Orden de un login o registro:**
+    1. barrera escrita y releída (si falla, no se envían credenciales);
+    2. plazo comprobado justo antes del proveedor;
+    3. llamada al proveedor;
+    4. persistencia confirmada, leyendo lo guardado sin renovar;
+    5. vigencia (vencimiento finito y futuro);
+    6. último control del plazo (vencido aquí, se invalida sin confirmar);
+    7. confirmación: retirada de la barrera comprobada y reescritura de la sesión sin etiqueta (punto de confirmación, que el plazo ya no interrumpe).
+    - Cualquier fallo antes o durante la confirmación deja la sesión etiquetada y la invalida.
+  - **Invalidación** (`invalidate`), segura ante cierres inesperados:
+    1. una marca ajena verificada;
+    2. borrar la sesión y comprobarlo;
+    3. retirar la marca.
+    - Si el borrado falla, la marca se queda y el estado es `unavailable/STORAGE` hasta reintentar.
+    - Una barrera ilegible no borra nada.
+  - **Pruebas:** `auth-provisional.spec.ts` (seis reproducciones con el SDK real), `auth-hardening.spec.ts`, `GuardedSessionStore.spec.ts` y `ProvisionalBarrierInstrumentedTest.java`, este último sobre el Keystore real del emulador.
 - **Cierre de sesión:** usa `scope: 'local'`, así que el SDK borra la sesión del dispositivo antes de pedir la revocación al servidor. Los dos fallos se tratan por separado:
   - **Borrado local fallido:** el SDK relanza el error del almacenamiento. El estado pasa a `unavailable` con `STORAGE` y el error se propaga. Mientras tanto, inicializar reintenta la invalidación en lugar de restaurar la sesión anterior, y no se permite entrar con otra cuenta.
   - **Sesión local cerrada y verificada:** si al releer `getSession()` y el almacenamiento no queda sesión, `signOut()` resuelve con `{ localSession: 'closedAndVerified', remoteSignOut }`. Un fallo remoto nunca es `STORAGE`.
@@ -231,12 +260,82 @@ Infraestructura preparada en C4-03B; las pantallas de inicio de sesión llegan e
 - **Alcance del cifrado:** protege los tokens **en reposo**. El SDK de JavaScript los mantiene en la memoria de la WebView mientras la app está abierta, y el puente de Capacitor los transporta entre la WebView y el plugin.
 - **Registros:** `capacitor.config.ts` fija `loggingBehavior: 'none'`. En compilaciones debug, Capacitor escribe en logcat los argumentos y respuestas de cada plugin, lo que incluiría la sesión. Los adaptadores tampoco registran contraseñas, OTP ni tokens; los errores solo muestran su código. Para depurar la WebView se puede usar `chrome://inspect`.
 
+### Pantallas de acceso y navegación
+
+| Ruta | Acceso | Contenido |
+| --- | --- | --- |
+| `/login` | Solo sin sesión | Inicio de sesión |
+| `/registro` | Solo sin sesión | Creación de cuenta y aviso de confirmación por correo |
+| `/inicio` | Con sesión | Cuenta actual y cierre de sesión |
+| `/diagnostico` y `/acerca` | Públicas | Estado del servidor e información; no esperan a la sesión |
+
+- **Guardas (`presentation/auth/route-guard.ts`):**
+  - Antes de decidir, las rutas no públicas esperan a que termine la inicialización de la sesión, así que no hay redirecciones prematuras. Mientras tanto, `index.html` muestra un indicador de carga.
+  - Sin sesión, una ruta privada lleva a `/login?redirect=…`. El destino solo se acepta si es una ruta interna; se rechazan URL externas, `//…` y bucles hacia `/login` o `/registro`.
+- **Cambios de sesión:** `App.vue` es el único punto que mueve la vista cuando cambia la sesión. Tras entrar, lleva al destino guardado o a `/inicio`. Al cerrar sesión, al expirar o si el almacenamiento falla, lleva a `/login`. Las rutas públicas no se mueven.
+- **Formularios (`presentation/auth/forms.ts`):**
+  - Validan el correo, la contraseña y su confirmación al salir del campo y al enviar.
+  - Al registrarse se exigen entre 8 y 72 caracteres (el límite de bcrypt), sin espacios al inicio ni al final; el servicio puede exigir más.
+  - Muestran el estado de carga, ignoran envíos dobles y ofrecen un control para ver u ocultar la contraseña.
+  - Los errores se muestran en español, uno por cada código de `AuthError`.
+  - Usan `autocomplete` (`email`, `current-password`, `new-password`), etiquetas visibles y regiones `role="alert"` y `aria-live`.
+- **Sesión vencida:**
+  - Una ruta privada exige un token de acceso vigente según el reloj, aunque el SDK no haya emitido ningún evento.
+  - **Se revalida** al navegar, cuando vence el token (temporizador del servicio) y al volver al primer plano (`appStateChange` en Android, `visibilitychange` en el navegador).
+  - **Mientras se renueva**, el estado es `refreshing` y `/inicio` muestra «Verificando tu sesión…» en lugar del contenido privado.
+  - **Resultado de la renovación:**
+    - si sale bien, se vuelve a mostrar el contenido;
+    - si falla la red o se agota el plazo, se pasa a `unavailable` y al login, **conservando el refresh token** para reintentar;
+    - solo si el servidor rechaza el refresh token, el SDK descarta la sesión.
+- **Registro:**
+  - Si el proyecto no exige confirmar el correo, la sesión se guarda, se comprueba y la app entra.
+  - Si lo exige, muestra «Revisa tu correo» sin abrir sesión.
+  - **Privacidad:** las respuestas `user_already_exists` y `email_exists` se tratan igual que un registro pendiente de confirmación. El mensaje es el mismo («si el correo puede registrarse, recibirás un enlace…») y no afirma que se haya enviado nada.
+  - El enlace de confirmación usa la URL configurada en el proyecto de Supabase. Después hay que iniciar sesión en la app.
+- **Cierre de sesión:** desde `/inicio`.
+  - **Barrera inmediata:** al pulsar «Cerrar sesión» el estado pasa a `signingOut` en el acto, aunque el cierre espere en la cola o `/logout` siga pendiente. `/inicio` muestra «Cerrando sesión…» sin datos privados y no se navega hasta tener el resultado. Mientras dure, ninguna otra operación (por ejemplo una renovación o un aviso del SDK que llega tarde) puede volver a publicar `signedIn`.
+  - Con la sesión local cerrada y verificada, el login muestra «Cerraste sesión en este dispositivo. No se pudo confirmar el cierre en el servidor.». Con supabase-js 2.119 la revocación remota siempre queda como `unconfirmed`.
+  - **Revocación remota no confirmada frente a fallo local:** la primera es un cierre válido (`signedOut`, con aviso); el fallo del borrado local es `unavailable/STORAGE`. Su mensaje dice que el cierre «no pudo completarse con seguridad» y ofrece reintentar, sin afirmar que los datos se hayan borrado. Reintentar repite la invalidación; nunca restaura la sesión anterior.
+  - Si el cierre agota el plazo, el aviso dice que no se pudo confirmar. Si venció antes de empezar, la intención de salir se conserva: el siguiente reintento invalida en lugar de restaurar.
+  - **Vistas reutilizadas:** Ionic reutiliza la vista de login, así que el aviso no se lee al crearla. `useNoticeConsumer` lo toma en cada `ionViewWillEnter`, y también si llega con la vista ya visible. Se muestra una sola vez.
+
+**Plazos y transporte de Auth:**
+- **Transporte:** `adapters/supabase/auth-fetch.ts` es un `fetch` solo para Supabase Auth, con un **plazo total** (conexión, cabeceras y cuerpo) de 10 s por petición, que se configura en `AUTH_TIMEOUTS` de `auth-container.ts`.
+  - Al agotarse, aborta con `AbortController` y el SDK recibe un error de red, así que conserva la sesión. Esta capa no reintenta.
+  - El SDK puede reintentar por su cuenta una renovación durante unos 30 s; la app no añade más reintentos.
+- **Plazo por operación:** cada operación del servicio tiene un plazo de 15 s.
+  - Al agotarse, quien llama recibe `TIMEOUT` y el estado pasa a `unavailable/TIMEOUT`, con «Reintentar» en el login. El arranque nunca queda bloqueado y `/diagnostico` siempre está disponible.
+  - **Plazo absoluto:** cada operación guarda su vencimiento (reloj del dispositivo) al pedirse. Se comprueba al salir de la cola, justo antes de llamar al SDK y al completar. Aunque el temporizador se retrase, una operación vencida nunca envía credenciales, y un resultado que llega fuera de plazo se trata como `TIMEOUT`: no concede acceso hasta un «Reintentar».
+  - **Cancelación lógica en la cola:** se distingue una operación en espera de una en curso.
+    - **En espera:** si vence antes de empezar, se marca cancelada y **nunca se ejecuta**, aunque la cola se libere después. Un login así no envía las credenciales.
+    - **En curso:** la petición ya salió y no se puede deshacer. Se marca abandonada: la cola espera a que termine (el SDK nunca escribe dos sesiones a la vez), pero su resultado no puede conceder acceso (`signedIn` o `refreshing`). Si era un login o registro y el SDK guardó la sesión tarde, se borra y se revoca en lugar de adoptarla; si no se puede borrar, queda `unavailable/STORAGE`.
+    - **Renovación tardía:** el refresh lo gestiona el SDK y renueva la sesión de la misma cuenta, así que el refresh token se conserva. Pero tras un `TIMEOUT` el acceso **solo** vuelve con una operación explícita que termine bien («Reintentar», que llama a `recover()`, o un login). Ni `TOKEN_REFRESHED` ni las revalidaciones automáticas (navegación, vencimiento, volver al primer plano) lo restablecen.
+    - No hay reintentos automáticos de operaciones sensibles.
+- **Android:** `CapacitorHttp` reemplaza `fetch` por un puente nativo (GET por un interceptor de la WebView y el resto por el puente de plugins) que **no propaga** el `AbortSignal`. Por eso Auth usa el `fetch` original de la WebView (`window.CapacitorWebFetch`), que pasa por la red de Chromium. El diagnóstico de salud sigue usando `CapacitorHttp`.
+- **Comprobación en el emulador** (26/11/2026), con un servidor TCP local que acepta la conexión y nunca responde:
+  - el login falló con «tardó demasiado» a los ~10 s;
+  - la petición cancelada no se envía ni se procesa después;
+  - pero Chromium mantuvo abierto el intento de conexión TCP/TLS hasta su propio límite de **30 s**, para reutilizarlo.
+- **Pendiente antes de usar credenciales reales:**
+  - comprobar con el proyecto real que Supabase Auth acepta CORS desde `https://localhost` (el origen de la WebView), porque esas peticiones ya no pasan por `CapacitorHttp`;
+  - confirmar la cancelación con una conexión ya establecida, que no pudo reproducirse sin un certificado de confianza.
+- **Sin configuración (`MISCONFIGURED`):** el login y el registro avisan que la autenticación no está configurada y desactivan el envío. El diagnóstico sigue disponible.
+
+**Prueba con un proyecto real** (sin subir credenciales a Git):
+1. Crear `mobile/.env.local`, excluido de Git, con `VITE_SUPABASE_URL=https://<proyecto>.supabase.co` y `VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_…`. Solo se aceptan variables públicas: el build se detiene con claves secretas o URL inválidas.
+2. **Navegador:** `npm.cmd run dev` y abrir `http://localhost:5174`. La sesión vive solo en la memoria de la pestaña.
+3. **Android:** `npm.cmd run build`, `npx.cmd cap sync android` y compilar como se indica más abajo. La sesión se guarda cifrada con el Keystore.
+4. **Comprobar:**
+   - registro con y sin confirmación por correo (según la configuración del proyecto);
+   - login correcto, contraseña incorrecta y correo sin confirmar;
+   - cierre de sesión y reapertura de la app.
+
 ### Ejecución, pruebas y compilación
 
 | Comando | Resultado |
 | --- | --- |
 | `npm run dev` | Servidor de desarrollo en `http://localhost:5174` con proxy hacia el backend |
-| `npm test` | Pruebas (Vitest) de configuración, salud, autenticación, adaptador Supabase y almacenamiento. Incluye pruebas con el SDK real contra un servidor de Auth simulado y dos contextos en hilos separados |
+| `npm test` | Pruebas (Vitest) de configuración, salud, autenticación, registro, adaptador Supabase, almacenamiento, formularios, guardas y transiciones de navegación. Incluye pruebas con el SDK real contra un servidor de Auth simulado y dos contextos en hilos separados |
 | `npm run typecheck` | Verificación de tipos con `vue-tsc` |
 | `npm run build` | Verificación de tipos y compilación web en `mobile/dist/` |
 | `npm run preview` | Sirve `dist/` en `http://localhost:4174` con el mismo proxy |

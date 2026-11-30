@@ -1,6 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
 import { AuthError } from '../../domain/exceptions/AuthError';
-import type { SessionStore } from '../../domain/ports/out/SessionStore';
+import type { InspectableSessionStore, StoredItem } from '../../domain/ports/out/SessionStore';
 
 // Contrato del plugin local SecureSessionStorage (mobile/android/.../securestorage)
 export interface SecureSessionStoragePlugin {
@@ -17,7 +17,7 @@ export const SecureSessionStorage = registerPlugin<SecureSessionStoragePlugin>('
 const storageError = () => new AuthError('STORAGE', 'No se pudo confirmar la operación en el almacenamiento seguro.');
 
 // Android: cifra con una clave del Keystore y guarda fuera de las copias de seguridad
-export class NativeSecureSessionStore implements SessionStore {
+export class NativeSecureSessionStore implements InspectableSessionStore {
   constructor(private readonly plugin: SecureSessionStoragePlugin = SecureSessionStorage) {}
 
   async getItem(key: string): Promise<string | null> {
@@ -28,6 +28,22 @@ export class NativeSecureSessionStore implements SessionStore {
     } catch {
       throw storageError();
     }
+  }
+
+  /**
+   * Como getItem, pero sin confundir corrupción con ausencia: recovered indica que el plugin
+   * encontró datos que no pudo verificar (archivo alterado, truncado, movido o sin su clave) y los
+   * descartó. El plugin solo lo informa en esa lectura; quien la hace debe actuar sobre ella.
+   */
+  async readItem(key: string): Promise<StoredItem> {
+    let result: { value: string | null; recovered: boolean };
+    try {
+      result = await this.plugin.get({ key });
+    } catch {
+      throw storageError();
+    }
+    if (result.recovered) return { state: 'damaged' };
+    return result.value === null ? { state: 'absent' } : { state: 'present', value: result.value };
   }
 
   async setItem(key: string, value: string): Promise<void> {

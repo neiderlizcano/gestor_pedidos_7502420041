@@ -41,7 +41,8 @@ export function fakeSession(userId: string, expiresInSeconds = 3600) {
   };
 }
 
-export type Route = 'password' | 'refresh' | 'logout';
+export type Route = 'password' | 'refresh' | 'logout' | 'signup';
+export type SignupMode = 'confirm' | 'session' | 'weakPassword' | 'userExists' | 'emailExists';
 
 /**
  * fetch simulado. Por defecto responde al instante; `hold(route)` retiene la
@@ -52,11 +53,20 @@ export function createFakeAuthServer() {
   const calls: Route[] = [];
   // Respuesta de /logout: código HTTP de error o fallo de red
   let logoutFailure: number | 'network' | null = null;
+  // Respuesta de /signup según la configuración del proyecto simulado
+  let signupMode: SignupMode = 'confirm';
+  // Respuesta de /token?grant_type=refresh_token: código HTTP de rechazo o fallo de red
+  let refreshFailure: number | 'network' | null = null;
+  // Vencimiento que devuelve cada refresh: válido, no comprobable ('unverifiable') o un número dado
+  let refreshExpiry: 'valid' | 'unverifiable' | number = 'valid';
+  // Vencimiento de la sesión que devuelve el login con contraseña (null: el normal)
+  let passwordExpiry: unknown = null;
 
   const routeOf = (url: string): Route | null => {
     if (url.includes('grant_type=password')) return 'password';
     if (url.includes('grant_type=refresh_token')) return 'refresh';
     if (url.includes('/logout')) return 'logout';
+    if (url.includes('/signup')) return 'signup';
     return null;
   };
 
@@ -83,7 +93,41 @@ export function createFakeAuthServer() {
       return new Response(null, { status: 204 });
     }
     const body = JSON.parse(String(init?.body ?? '{}')) as { email?: string; refresh_token?: string };
+
+    if (route === 'signup') {
+      const userId = String(body.email).split('@')[0];
+      if (signupMode === 'weakPassword') {
+        const error = { code: 422, error_code: 'weak_password', msg: 'Password is too weak', weak_password: { reasons: ['length'] } };
+        return new Response(JSON.stringify(error), { status: 422, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (signupMode === 'userExists' || signupMode === 'emailExists') {
+        const errorCode = signupMode === 'userExists' ? 'user_already_exists' : 'email_exists';
+        const error = { code: 422, error_code: errorCode, msg: 'User already registered' };
+        return new Response(JSON.stringify(error), { status: 422, headers: { 'Content-Type': 'application/json' } });
+      }
+      // Con confirmación por correo GoTrue devuelve solo el usuario (también si ya existía)
+      const payload = signupMode === 'session' ? fakeSession(userId) : { ...fakeSession(userId).user, identities: [] };
+      return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+
+    if (route === 'refresh' && refreshFailure !== null) {
+      if (refreshFailure === 'network') throw new TypeError('Failed to fetch');
+      const error = { code: refreshFailure, error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token' };
+      return new Response(JSON.stringify(error), { status: refreshFailure, headers: { 'Content-Type': 'application/json' } });
+    }
+
     const userId = route === 'password' ? String(body.email).split('@')[0] : String(body.refresh_token).split('-')[1];
+    if (route === 'password' && passwordExpiry !== null) {
+      const odd = { ...fakeSession(userId), expires_at: passwordExpiry };
+      return new Response(JSON.stringify(odd), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (route === 'refresh' && refreshExpiry !== 'valid') {
+      // Cede el turno al bucle de eventos: un ciclo de renovaciones no bloquea los temporizadores
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // expires_in válido (el SDK acepta la sesión) y expires_at no comprobable o el número indicado
+      const odd = { ...fakeSession(userId), expires_at: refreshExpiry === 'unverifiable' ? 'pronto' : refreshExpiry };
+      return new Response(JSON.stringify(odd), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
     return new Response(JSON.stringify(fakeSession(userId)), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -95,6 +139,18 @@ export function createFakeAuthServer() {
     calls,
     failLogout(failure: number | 'network' | null) {
       logoutFailure = failure;
+    },
+    failRefresh(failure: number | 'network' | null) {
+      refreshFailure = failure;
+    },
+    setRefreshExpiry(mode: 'valid' | 'unverifiable' | number) {
+      refreshExpiry = mode;
+    },
+    setPasswordExpiry(value: unknown) {
+      passwordExpiry = value;
+    },
+    setSignupMode(mode: SignupMode) {
+      signupMode = mode;
     },
     // Retiene la siguiente petición de la ruta; devuelve la función para soltarla
     hold(route: Route): () => void {

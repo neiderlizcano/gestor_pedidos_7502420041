@@ -26,6 +26,91 @@
   --app-danger-text: #b3261e;
 }
 
+/* Pantallas de acceso: columna centrada que se adapta de móvil a escritorio */
+.auth-shell {
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 24px 0 32px;
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.auth-brand img {
+  width: 48px;
+  height: 48px;
+}
+
+.auth-brand h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--app-text);
+}
+
+.auth-brand p {
+  margin: 2px 0 0;
+  color: var(--app-text-muted);
+}
+
+.auth-card {
+  margin: 0;
+  border-radius: 12px;
+}
+
+.auth-card form {
+  display: grid;
+  gap: 16px;
+}
+
+.auth-links {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  text-align: center;
+}
+
+/* Avisos dentro del contenido: error, advertencia e información */
+.app-banner {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  margin: 0 0 16px;
+  border-radius: 10px;
+  border-left: 4px solid currentColor;
+  line-height: 1.4;
+}
+
+.app-banner ion-icon {
+  flex: none;
+  font-size: 1.25rem;
+  margin-top: 1px;
+}
+
+.app-banner p {
+  margin: 0;
+}
+
+.app-banner--error {
+  color: var(--app-danger-text);
+  background: #fdecea;
+}
+
+.app-banner--warning {
+  color: var(--app-warning-text);
+  background: #fff4e5;
+}
+
+.app-banner--info {
+  color: var(--ion-color-primary);
+  background: #e8f0f8;
+}
+
 /* Oculto a la vista, pero disponible para lectores de pantalla */
 .visually-hidden {
   position: absolute !important;

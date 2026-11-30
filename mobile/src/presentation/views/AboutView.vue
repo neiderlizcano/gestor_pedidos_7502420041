@@ -9,7 +9,7 @@ import {
     <IonHeader>
       <IonToolbar color="primary">
         <IonButtons slot="start">
-          <IonBackButton default-href="/inicio" text="Volver" aria-label="Volver" />
+          <IonBackButton default-href="/diagnostico" text="Volver" aria-label="Volver" />
         </IonButtons>
         <IonTitle>Acerca de</IonTitle>
       </IonToolbar>

@@ -5,7 +5,13 @@ export type AuthErrorCode =
   | 'SESSION_EXPIRED'
   // Ya hay una sesión activa: hay que cerrarla antes de entrar con otra cuenta
   | 'CONFLICT'
+  // Registro. Un correo ya registrado no tiene código propio: se trata como registro pendiente
+  | 'WEAK_PASSWORD'
+  | 'INVALID_EMAIL'
+  | 'SIGNUP_DISABLED'
   | 'NETWORK'
+  // La operación superó el plazo máximo; su resultado puede llegar más tarde
+  | 'TIMEOUT'
   | 'STORAGE'
   | 'MISCONFIGURED'
   | 'UNKNOWN';

@@ -1,43 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed } from 'vue';
 import {
-  IonButton, IonButtons, IonCard, IonCardContent, IonCardHeader, IonCardSubtitle, IonCardTitle,
-  IonContent, IonHeader, IonIcon, IonPage, IonSpinner, IonTitle, IonToolbar,
+  IonButton, IonButtons, IonCard, IonCardContent, IonCardHeader, IonCardSubtitle, IonCardTitle, IonContent,
+  IonHeader, IonIcon, IonItem, IonLabel, IonList, IonPage, IonSpinner, IonTitle, IonToolbar,
 } from '@ionic/vue';
-import {
-  alertCircleOutline, checkmarkCircleOutline, closeCircleOutline, informationCircleOutline, refreshOutline,
-} from 'ionicons/icons';
-import type { ApiStatus } from '../../domain/model/ApiStatus';
-import { useApplication } from '../context';
-import { describeHealth, type Tone } from '../health-messages';
+import { alertCircleOutline, informationCircleOutline, logOutOutline, personCircleOutline, pulseOutline } from 'ionicons/icons';
+import { useSignOut } from '../auth/forms';
+import { useSessionAccess } from '../auth/session-state';
+import { useAuth } from '../context';
 
-const app = useApplication();
-const status = ref<ApiStatus | null>(null);
-const loading = ref(false);
+const auth = useAuth();
+// El contenido privado solo se muestra con una sesión vigente; al cerrar sesión se oculta al instante
+const { state: session, usable, signingOut: closing } = useSessionAccess(auth);
+const { signingOut, errorMessage, signOut } = useSignOut(auth);
 
-const message = computed(() => (status.value ? describeHealth(status.value) : null));
-const icons: Record<Tone, string> = {
-  success: checkmarkCircleOutline,
-  warning: alertCircleOutline,
-  danger: closeCircleOutline,
-};
-
-// Texto que leen los lectores de pantalla al cambiar el estado
-const announcement = computed(() => {
-  if (loading.value) return 'Comprobando la conexión con el servidor…';
-  return message.value ? `${message.value.title}. ${message.value.detail}` : '';
-});
-
-async function refresh() {
-  loading.value = true;
-  try {
-    status.value = await app.checkApiHealth();
-  } finally {
-    loading.value = false;
-  }
-}
-
-onMounted(refresh);
+const email = computed(() =>
+  usable.value && session.value.status === 'signedIn' ? session.value.session.user.email : null,
+);
 </script>
 
 <template>
@@ -53,52 +32,84 @@ onMounted(refresh);
       </IonToolbar>
     </IonHeader>
     <IonContent class="ion-padding">
-      <h1 class="welcome">Bienvenido</h1>
-      <p class="lead">Administra tus pedidos desde el móvil. Primero comprobamos la conexión con el servidor.</p>
+      <!-- Token vencido, renovación o cierre en curso: no se muestra nada privado -->
+      <main v-if="!usable" class="home verifying" aria-busy="true">
+        <IonSpinner name="crescent" aria-hidden="true" />
+        <p role="status" aria-live="polite">{{ closing ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
+      </main>
+      <main v-else class="home">
+        <h1 class="welcome">Hola</h1>
+        <p class="lead">Ya puedes usar Gestor de Pedidos. La gestión de pedidos llegará en la próxima versión.</p>
 
-      <IonCard>
-        <IonCardHeader>
-          <IonCardSubtitle class="subtitle">Estado del servidor</IonCardSubtitle>
-          <IonCardTitle :class="['state', message ? `tone-${message.tone}` : '']">
-            <template v-if="loading">
-              <IonSpinner name="dots" aria-hidden="true" />
-              <span class="state-text">Comprobando…</span>
-            </template>
-            <template v-else-if="message">
-              <IonIcon :icon="icons[message.tone]" aria-hidden="true" />
-              <span class="state-text">{{ message.title }}</span>
-            </template>
-            <span v-else class="state-text">Sin consultar</span>
-          </IonCardTitle>
-        </IonCardHeader>
-        <IonCardContent>
-          <template v-if="status && message && !loading">
-            <p class="detail">{{ message.detail }}</p>
-            <p class="meta">
-              <template v-if="status.latencyMs !== null">Respuesta en {{ status.latencyMs }} ms · </template>
-              Consultado a las {{ status.checkedAt.toLocaleTimeString('es-CO') }}
-            </p>
-          </template>
-          <IonButton expand="block" :disabled="loading" @click="refresh">
-            <IonIcon slot="start" :icon="refreshOutline" aria-hidden="true" />
-            Volver a comprobar
-          </IonButton>
-        </IonCardContent>
-      </IonCard>
+        <IonCard>
+          <IonCardHeader>
+            <IonCardSubtitle class="subtitle">Tu cuenta</IonCardSubtitle>
+            <IonCardTitle class="account">
+              <IonIcon :icon="personCircleOutline" aria-hidden="true" />
+              <span>{{ email ?? 'Sesión iniciada' }}</span>
+            </IonCardTitle>
+          </IonCardHeader>
+          <IonCardContent>
+            <div v-if="errorMessage" class="app-banner app-banner--error" role="alert">
+              <IonIcon :icon="alertCircleOutline" aria-hidden="true" />
+              <p>{{ errorMessage }}</p>
+            </div>
+            <IonButton expand="block" fill="outline" color="danger" :disabled="signingOut" @click="signOut">
+              <IonSpinner v-if="signingOut" slot="start" name="crescent" aria-hidden="true" />
+              <IonIcon v-else slot="start" :icon="logOutOutline" aria-hidden="true" />
+              {{ signingOut ? 'Cerrando sesión…' : 'Cerrar sesión' }}
+            </IonButton>
+          </IonCardContent>
+        </IonCard>
 
-      <!-- Región viva: anuncia el resultado sin mover el foco -->
-      <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{{ announcement }}</p>
+        <IonList inset aria-label="Herramientas">
+          <IonItem router-link="/diagnostico" detail>
+            <IonIcon slot="start" :icon="pulseOutline" aria-hidden="true" />
+            <IonLabel>Estado del servidor</IonLabel>
+          </IonItem>
+        </IonList>
+
+        <p class="visually-hidden" role="status" aria-live="polite">{{ signingOut ? 'Cerrando sesión…' : '' }}</p>
+      </main>
     </IonContent>
   </IonPage>
 </template>
 
 <style scoped>
-.welcome { margin: 8px 0 4px; font-weight: 700; color: var(--app-text); }
-.lead, .detail { color: var(--app-text); margin-top: 0; }
-.subtitle, .meta { color: var(--app-text-muted); }
-.meta { font-size: 0.875rem; }
-.state { display: flex; align-items: center; gap: 8px; color: var(--app-text); }
-.tone-success { color: var(--app-success-text); }
-.tone-warning { color: var(--app-warning-text); }
-.tone-danger { color: var(--app-danger-text); }
+.home {
+  max-width: 720px;
+  margin: 0 auto;
+}
+.verifying {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding-top: 64px;
+  color: var(--app-text-muted);
+}
+.welcome {
+  margin: 8px 0 4px;
+  font-weight: 700;
+  color: var(--app-text);
+}
+.lead {
+  margin-top: 0;
+  color: var(--app-text);
+}
+.subtitle {
+  color: var(--app-text-muted);
+}
+.account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--app-text);
+  font-size: 1.125rem;
+  overflow-wrap: anywhere;
+}
+/* El rojo de Ionic no alcanza 4.5:1 en texto: se usa el tono oscuro de la app */
+ion-button[color='danger'] {
+  --color: var(--app-danger-text);
+  --border-color: var(--app-danger-text);
+}
 </style>

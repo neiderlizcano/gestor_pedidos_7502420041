@@ -6,9 +6,30 @@
     <meta name="theme-color" content="#1f4e79" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Gestor de Pedidos</title>
+    <style>
+      /* Indicador mientras se recupera la sesión; Vue lo reemplaza al montar la app */
+      .boot {
+        display: grid;
+        place-items: center;
+        gap: 12px;
+        min-height: 100vh;
+        margin: 0;
+        background: #f5f7fa;
+        color: #1a1d21;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        align-content: center;
+      }
+      .boot img { width: 56px; height: 56px; }
+      .boot p { margin: 0; color: #4a5260; }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div class="boot" role="status" aria-live="polite">
+        <img src="/favicon.svg" alt="" />
+        <p>Cargando Gestor de Pedidos…</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

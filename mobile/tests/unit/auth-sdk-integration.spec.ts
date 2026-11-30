@@ -251,3 +251,52 @@ describe('logout: borrado local frente a revocación remota (SDK real)', () => {
     expect(await snapshot(ctx)).toEqual({ visible: 'signedOut', sdk: null, stored: null });
   });
 });
+
+describe('registro con el SDK real', () => {
+  it('con confirmación por correo: no se guarda sesión y el estado sigue cerrado', async () => {
+    const ctx = setup();
+    await ctx.service.initialize();
+    await expect(ctx.service.signUp('nuevo@prueba.test', 'clave-segura-1')).resolves.toEqual({
+      status: 'confirmationRequired',
+      email: 'nuevo@prueba.test',
+    });
+    expect(ctx.server.calls).toContain('signup');
+    expect(await snapshot(ctx)).toEqual({ visible: 'signedOut', sdk: null, stored: null });
+  });
+
+  it('con sesión inmediata: queda guardada y se restaura al reabrir', async () => {
+    const ctx = setup();
+    ctx.server.setSignupMode('session');
+    await ctx.service.initialize();
+    await expect(ctx.service.signUp('nuevo@prueba.test', 'clave-segura-1')).resolves.toMatchObject({ status: 'signedIn' });
+    expect(await snapshot(ctx)).toEqual({ visible: 'nuevo', sdk: 'nuevo', stored: 'nuevo' });
+    expect(await snapshot(await reopen(ctx.store))).toEqual({ visible: 'nuevo', sdk: 'nuevo', stored: 'nuevo' });
+  });
+
+  it('traduce el rechazo por contraseña débil', async () => {
+    const ctx = setup();
+    ctx.server.setSignupMode('weakPassword');
+    await ctx.service.initialize();
+    await expect(ctx.service.signUp('nuevo@prueba.test', 'clave-segura-1')).rejects.toMatchObject({ code: 'WEAK_PASSWORD' });
+    expect(await snapshot(ctx)).toEqual({ visible: 'signedOut', sdk: null, stored: null });
+  });
+
+  it.each(['userExists', 'emailExists'] as const)(
+    'correo ya registrado (%s): misma respuesta neutral que un registro pendiente',
+    async (mode) => {
+      const pending = setup();
+      await pending.service.initialize();
+      const neutral = await pending.service.signUp('nuevo@prueba.test', 'clave-segura-1');
+
+      const existing = setup();
+      existing.server.setSignupMode(mode);
+      await existing.service.initialize();
+      const result = await existing.service.signUp('nuevo@prueba.test', 'clave-segura-1');
+
+      // No se distingue de un registro nuevo pendiente de confirmación
+      expect(result).toEqual(neutral);
+      expect(result).toEqual({ status: 'confirmationRequired', email: 'nuevo@prueba.test' });
+      expect(await snapshot(existing)).toEqual({ visible: 'signedOut', sdk: null, stored: null });
+    },
+  );
+});

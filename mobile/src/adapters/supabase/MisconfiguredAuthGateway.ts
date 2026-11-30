@@ -14,6 +14,10 @@ export class MisconfiguredAuthGateway implements AuthGateway {
     throw misconfigured();
   }
 
+  async signUp(): Promise<AuthSession | null> {
+    throw misconfigured();
+  }
+
   async signOut(): Promise<RemoteSignOut> {
     // No hay sesión que cerrar
     return 'notRequired';

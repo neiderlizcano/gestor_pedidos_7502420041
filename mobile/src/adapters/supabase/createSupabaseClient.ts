@@ -22,6 +22,11 @@ export function authStorageKey(projectRef: string, tabId?: string): string {
   return tabId ? `${base}:${tabId}` : base;
 }
 
+// Barrera persistente de sesión provisional: junto a la sesión, en el mismo almacenamiento
+export function provisionalSessionKey(storageKey: string): string {
+  return `${storageKey}:provisional`;
+}
+
 export interface SupabaseClientOptions {
   readonly storageKey: string;
   // Solo para pruebas con respuestas simuladas
