@@ -10,6 +10,8 @@
 
 // Mensaje con el que el SDK envuelve el error; supabase-errors lo traduce a TIMEOUT
 export const AUTH_TIMEOUT_MESSAGE = 'AUTH_REQUEST_TIMEOUT';
+// Petición que emitiría una sesión y no se envió porque la operación de la app ya venció
+export const AUTH_NOT_SENT_MESSAGE = 'AUTH_REQUEST_NOT_SENT';
 
 type FetchFn = typeof fetch;
 

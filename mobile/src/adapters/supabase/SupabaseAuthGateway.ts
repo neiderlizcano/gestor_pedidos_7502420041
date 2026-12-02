@@ -2,6 +2,8 @@ import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from '../../domain/exceptions/AuthError';
 import type { AuthSession, RemoteSignOut } from '../../domain/model/AuthSession';
 import type { AuthGateway, CurrentSessionOptions, SessionChangeListener } from '../../domain/ports/out/AuthGateway';
+import { forgetRecentRefreshFailure } from './sdk-refresh-failure-cache';
+import type { SessionRequestGate } from './session-request-gate';
 import { isExistingAccountError, toAuthError } from './supabase-errors';
 
 // Subconjunto del cliente que usa el adaptador; facilita las pruebas
@@ -40,11 +42,20 @@ export class SupabaseAuthGateway implements AuthGateway {
   constructor(
     private readonly auth: SupabaseAuthApi,
     private readonly readStoredSession?: () => Promise<string | null>,
+    // Aplica canUseNetwork a las peticiones que emiten sesión hechas por el SDK durante la lectura
+    private readonly requestGate?: Pick<SessionRequestGate, 'during'>,
   ) {}
 
   async currentSession(options: CurrentSessionOptions = {}): Promise<AuthSession | null> {
     // Solo lectura: nunca renueva (avisos del SDK, confirmaciones y comprobaciones)
     if (options.source === 'storage' && this.readStoredSession) return this.peekStored();
+    // I3: un refresh que el SDK haría por su cuenta durante esta lectura no empieza fuera de plazo
+    if (this.requestGate) return this.requestGate.during(options.canUseNetwork, () => this.readFromProvider(options));
+    return this.readFromProvider(options);
+  }
+
+  private async readFromProvider(options: CurrentSessionOptions): Promise<AuthSession | null> {
+    if (options.retryRecentRefreshFailure) this.forgetRecentRefreshFailure();
     const session = toDomainSession(await this.readSession(() => this.auth.getSession()));
     if (!session || session.expiresAt !== null || !options.forceRefreshIfUnverifiable) return session;
     // Fuera de plazo no se inicia la renovación: la sesión sigue sin vencimiento comprobable
@@ -52,6 +63,11 @@ export class SupabaseAuthGateway implements AuthGateway {
     // Vencimiento ausente o inválido: el SDK la daría por vigente y nunca la renovaría.
     // Solo si quien llama lo permite, una única renovación; un fallo de red conserva el refresh token.
     return toDomainSession(await this.readSession(() => this.auth.refreshSession()));
+  }
+
+  // Solo «Reintentar»: ver la dependencia aislada en sdk-refresh-failure-cache.ts
+  private forgetRecentRefreshFailure(): void {
+    forgetRecentRefreshFailure(this.auth);
   }
 
   private async peekStored(): Promise<AuthSession | null> {

@@ -11,8 +11,17 @@ export interface CurrentSessionOptions {
   readonly source?: 'provider' | 'storage';
   // Si la sesión guardada no tiene vencimiento comprobable, pedir UNA renovación al proveedor
   readonly forceRefreshIfUnverifiable?: boolean;
-  // Antes de empezar una renovación forzada (red): si devuelve false, no se inicia
+  /**
+   * Antes de empezar cualquier petición que emita o renueve una sesión durante esta lectura (la
+   * renovación forzada y el refresh que el proveedor haga por su cuenta): si devuelve false, no se
+   * envía y la lectura falla como TIMEOUT sin borrar la sesión guardada.
+   */
   readonly canUseNetwork?: () => boolean;
+  /**
+   * Petición explícita de la persona usuaria («Reintentar»): no reutilizar un fallo de renovación
+   * reciente que el proveedor tenga guardado; se intenta una renovación real.
+   */
+  readonly retryRecentRefreshFailure?: boolean;
 }
 
 // Puerto hacia el proveedor de identidad. Los fallos se lanzan como AuthError

@@ -60,10 +60,31 @@ export class ControlledStore implements SessionStore {
     return () => release();
   }
 
+  // Retiene la siguiente escritura de una clave (una sola vez) hasta soltarla
+  holdSet(filter: KeyFilter): () => void {
+    let release!: () => void;
+    this.setHold = { filter, gate: new Promise<void>((resolve) => (release = resolve)) };
+    return () => release();
+  }
+
+  // Retiene las lecturas con getItem (las del SDK), no las comprobaciones con readItem
+  holdGetItem(): () => void {
+    let release!: () => void;
+    this.getItemHeld = new Promise<void>((resolve) => (release = resolve));
+    return () => {
+      this.getItemHeld = null;
+      release();
+    };
+  }
+
+  private setHold: { filter: KeyFilter; gate: Promise<void> } | null = null;
+  private getItemHeld: Promise<void> | null = null;
+
   async getItem(key: string): Promise<string | null> {
     this.getItemCalls.push(key);
     await this.gate();
     if (this.readsHeld) await this.readsHeld;
+    if (this.getItemHeld) await this.getItemHeld;
     await this.gate();
     if (this.failGet?.(key)) throw new AuthError('STORAGE');
     return this.disk.get(key) ?? null;
@@ -71,6 +92,12 @@ export class ControlledStore implements SessionStore {
 
   async setItem(key: string, value: string): Promise<void> {
     await this.gate();
+    if (this.setHold?.filter(key)) {
+      const { gate } = this.setHold;
+      this.setHold = null;
+      await gate;
+      await this.gate();
+    }
     if (this.failSet?.(key)) throw new AuthError('STORAGE');
     this.disk.set(key, value);
     if (this.crashFilter?.(key)) this.crashed = true;

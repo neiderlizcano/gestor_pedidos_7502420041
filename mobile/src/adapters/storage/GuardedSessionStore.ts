@@ -51,6 +51,7 @@ const untagged = (stored: string) => stored.slice(stored.indexOf(TAG_SEPARATOR) 
  *
  * Exclusión: todas las operaciones sobre la barrera y sobre la clave de sesión se ejecutan de una
  * en una, de modo que ninguna lectura cae entre el descarte de una marca dañada y su reposición.
+ * La única excepción es requireRecovery, que solo añade una restricción (ver su comentario).
  */
 export class GuardedSessionStore implements SessionStore, SessionBarrier {
   // Marca de la operación en curso en este proceso (la única que puede leer su sesión provisional)
@@ -139,14 +140,22 @@ export class GuardedSessionStore implements SessionStore, SessionBarrier {
     this.ownMarker = this.signOutMarker;
   }
 
-  requireRecovery(): Promise<void> {
-    return this.exclusive(async () => {
-      if (!(await this.writeVerified(this.recoveryKey, RECOVERY_MARKER))) throw barrierError();
-    });
+  /**
+   * Fuera de la sección exclusiva: la marca solo restringe el acceso, y una lectura del SDK retenida
+   * (que ocupa la sección) no debe retrasar la respuesta a un TIMEOUT. Si se cruza con la retirada
+   * (clearRecovery o una invalidación), la lectura de verificación de una de las dos lo detecta y esa
+   * operación falla: ninguna informa un estado que el disco no tenga.
+   */
+  async requireRecovery(): Promise<void> {
+    if (!(await this.writeVerified(this.recoveryKey, RECOVERY_MARKER))) throw barrierError();
   }
 
-  clearRecovery(): Promise<void> {
-    return this.exclusive(() => this.removeVerified(this.recoveryKey));
+  clearRecovery(begin?: () => boolean): Promise<void> {
+    return this.exclusive(async () => {
+      // Decide ya dentro de la sección exclusiva: si quien la pidió desiste, la marca no se toca
+      if (begin && !begin()) throw barrierError();
+      await this.removeVerified(this.recoveryKey);
+    });
   }
 
   hasStoredSession(): Promise<boolean> {

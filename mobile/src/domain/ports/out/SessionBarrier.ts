@@ -43,10 +43,15 @@ export interface SessionBarrier {
   fenceForSignOut(): Promise<boolean>;
   // El cierre en curso puede leer la sesión para revocarla en el servidor
   openForSignOut(): void;
-  // Tras un TIMEOUT: la sesión guardada exige recuperación explícita, también tras reiniciar
+  // Tras un TIMEOUT: la sesión guardada exige recuperación explícita, también tras reiniciar.
+  // Resuelve solo con la marca verificada en disco; si no, rechaza
   requireRecovery(): Promise<void>;
-  // La recuperación terminó bien: la sesión vuelve a restaurarse con normalidad
-  clearRecovery(): Promise<void>;
+  /**
+   * La recuperación terminó bien: retira la marca (verificado) y la sesión vuelve a restaurarse con
+   * normalidad. begin se consulta justo antes de empezar la retirada: si devuelve false, la marca no
+   * se toca y rechaza. Rechaza también si no se pudo verificar la retirada.
+   */
+  clearRecovery(begin?: () => boolean): Promise<void>;
   // ¿Hay una sesión guardada, aunque esté oculta? Ante la duda, true
   hasStoredSession(): Promise<boolean>;
 }

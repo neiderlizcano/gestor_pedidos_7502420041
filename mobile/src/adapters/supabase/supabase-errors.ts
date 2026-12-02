@@ -1,6 +1,6 @@
 import { isAuthApiError, isAuthError as isSupabaseAuthError, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { AuthError, isAuthError } from '../../domain/exceptions/AuthError';
-import { AUTH_TIMEOUT_MESSAGE } from './auth-fetch';
+import { AUTH_NOT_SENT_MESSAGE, AUTH_TIMEOUT_MESSAGE } from './auth-fetch';
 
 const SESSION_CODES = new Set([
   'session_expired',
@@ -21,8 +21,9 @@ export function isExistingAccountError(error: unknown): boolean {
 export function toAuthError(error: unknown): AuthError {
   if (isAuthError(error)) return error;
   if (isAuthRetryableFetchError(error)) {
-    // El transporte de Auth marca así el plazo agotado (ver auth-fetch.ts)
-    return error.message === AUTH_TIMEOUT_MESSAGE
+    // El transporte de Auth marca así el plazo agotado (ver auth-fetch.ts) y la petición no
+    // enviada porque la operación de la app ya venció (ver session-request-gate.ts)
+    return error.message === AUTH_TIMEOUT_MESSAGE || error.message === AUTH_NOT_SENT_MESSAGE
       ? new AuthError('TIMEOUT', 'El servicio de autenticación tardó demasiado en responder.')
       : new AuthError('NETWORK', 'No se pudo contactar al servicio de autenticación.');
   }
