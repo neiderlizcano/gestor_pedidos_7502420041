@@ -11,6 +11,8 @@ const ERROR_MESSAGES: Record<AuthErrorCode, string> = {
   WEAK_PASSWORD: 'La contraseña es demasiado débil. Usa una más larga que combine letras, números y símbolos.',
   INVALID_EMAIL: 'El servicio no acepta ese correo. Revisa que esté bien escrito.',
   SIGNUP_DISABLED: 'El registro de cuentas no está disponible en este momento.',
+  OTP_INVALID_OR_EXPIRED: 'El código no es válido o caducó. Revisa el último correo o solicita otro código.',
+  SAME_PASSWORD: 'La nueva contraseña debe ser distinta de la anterior.',
   NETWORK: 'No se pudo conectar. Revisa tu conexión a internet e inténtalo de nuevo.',
   TIMEOUT: 'El servicio tardó demasiado en responder. Inténtalo de nuevo en unos segundos.',
   STORAGE: 'No se pudo guardar la sesión de forma segura en este dispositivo.',
@@ -74,4 +76,28 @@ export function signOutErrorMessage(error: unknown): string {
     return 'El cierre de sesión tardó demasiado y no se pudo confirmar. Vuelve a intentarlo.';
   }
   return authErrorMessage(error);
+}
+
+// --- Recuperación de contraseña (C4-03D)
+
+// Aviso en el login tras cambiar la contraseña: hay que entrar con la nueva (nunca se entra solo)
+export const PASSWORD_UPDATED_NOTICE = 'Tu contraseña se actualizó. Inicia sesión con la nueva contraseña.';
+
+// Respuesta genérica al pedir el código: no revela si el correo tiene cuenta
+export const RECOVERY_CODE_SENT_MESSAGE =
+  'Si el correo corresponde a una cuenta, recibirás un código para restablecer la contraseña.';
+
+/**
+ * Cambio de contraseña con resultado incierto: no se repite automáticamente y no se afirma ni que
+ * se aplicó ni que no.
+ */
+export const RECOVERY_UNCERTAIN_MESSAGE =
+  'No pudimos confirmar si tu contraseña se cambió, y no lo volvimos a intentar. Prueba a iniciar sesión con la nueva contraseña; si no funciona, empieza una recuperación nueva.';
+
+export function recoveryErrorMessage(code: AuthErrorCode): string {
+  // Límite real del servicio (independiente de la espera local de 60 segundos)
+  if (code === 'RATE_LIMITED') return 'El servicio limitó los intentos. Espera unos minutos antes de volver a intentarlo.';
+  if (code === 'WEAK_PASSWORD') return 'El servicio rechazó la contraseña por poco segura. Elige otra; tu contraseña no cambió.';
+  if (code === 'SAME_PASSWORD') return 'La nueva contraseña debe ser distinta de la anterior. Tu contraseña no cambió.';
+  return ERROR_MESSAGES[code];
 }

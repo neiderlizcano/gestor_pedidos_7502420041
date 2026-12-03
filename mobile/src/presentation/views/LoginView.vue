@@ -8,7 +8,7 @@ import {
 import { alertCircleOutline, informationCircleOutline, pulseOutline } from 'ionicons/icons';
 import { unavailableNotice } from '../auth/auth-messages';
 import { useLoginForm } from '../auth/forms';
-import { REGISTER_PATH, safeRedirect } from '../auth/navigation';
+import { RECOVER_PATH, REGISTER_PATH, safeRedirect } from '../auth/navigation';
 import { useNoticeConsumer } from '../auth/notices';
 import { useSessionState } from '../auth/session-state';
 import { useAuth } from '../context';
@@ -129,6 +129,7 @@ async function onSubmit() {
         </IonCard>
 
         <nav class="auth-links" aria-label="Otras opciones">
+          <IonButton fill="clear" :router-link="RECOVER_PATH">¿Olvidaste tu contraseña?</IonButton>
           <IonButton fill="clear" :router-link="registerLink">¿No tienes cuenta? Crear cuenta</IonButton>
           <IonButton fill="clear" router-link="/diagnostico">
             <IonIcon slot="start" :icon="pulseOutline" aria-hidden="true" />

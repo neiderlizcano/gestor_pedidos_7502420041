@@ -31,6 +31,26 @@ export function validateNewPassword(value: string): string | null {
   return null;
 }
 
+/**
+ * Código OTP de recuperación. Supabase permite configurar entre 6 y 10 dígitos; la longitud real
+ * del proyecto no se conoce desde la app, así que se acepta ese rango y decide el servidor.
+ */
+export const RECOVERY_CODE_MIN_DIGITS = 6;
+export const RECOVERY_CODE_MAX_DIGITS = 10;
+
+// Quita espacios y guiones que se cuelan al copiar el código del correo
+export const normalizeRecoveryCode = (value: string): string => value.replace(/[\s-]/g, '');
+
+export function validateRecoveryCode(value: string): string | null {
+  const code = normalizeRecoveryCode(value);
+  if (!code) return 'Escribe el código que recibiste por correo.';
+  if (!/^\d+$/.test(code)) return 'El código solo tiene números.';
+  if (code.length < RECOVERY_CODE_MIN_DIGITS || code.length > RECOVERY_CODE_MAX_DIGITS) {
+    return `Escribe el código completo (entre ${RECOVERY_CODE_MIN_DIGITS} y ${RECOVERY_CODE_MAX_DIGITS} dígitos).`;
+  }
+  return null;
+}
+
 export function validateConfirmation(password: string, confirmation: string): string | null {
   if (!confirmation) return 'Repite la contraseña.';
   return password === confirmation ? null : 'Las contraseñas no coinciden.';

@@ -37,6 +37,7 @@ function fakeAuth(initial: SessionState = { status: 'signedOut' }) {
     }),
     signUp: vi.fn(async (email: string): Promise<SignUpResult> => ({ status: 'confirmationRequired', email })),
     signOut: vi.fn(async (): Promise<SignOutResult> => ({ localSession: 'closedAndVerified', remoteSignOut: 'unconfirmed' })),
+    closeSessionsOf: vi.fn(async (_userId: string): Promise<void> => undefined),
     subscribe(listener: SessionStateListener) {
       listeners.add(listener);
       listener(state);

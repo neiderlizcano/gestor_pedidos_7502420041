@@ -7,9 +7,14 @@ import { createAuthFetch, resolveCancellableFetch } from '../adapters/supabase/a
 import { createSupabaseAuth } from '../adapters/supabase/createSupabaseAuth';
 import { authStorageKey } from '../adapters/supabase/createSupabaseClient';
 import { MisconfiguredAuthGateway } from '../adapters/supabase/MisconfiguredAuthGateway';
+import { MisconfiguredPasswordRecoveryGateway } from '../adapters/supabase/MisconfiguredPasswordRecoveryGateway';
 import type { AuthUseCases } from '../application/ports/in/auth-use-cases';
+import type { PasswordRecoveryUseCases } from '../application/ports/in/password-recovery-use-cases';
 import { AuthApplicationService } from '../application/services/AuthApplicationService';
+import { closeRecoveredSession } from '../application/services/close-recovered-session';
+import { PasswordRecoveryService } from '../application/services/PasswordRecoveryService';
 import type { AuthGateway } from '../domain/ports/out/AuthGateway';
+import type { PasswordRecoveryGateway } from '../domain/ports/out/PasswordRecoveryGateway';
 import type { SessionBarrier } from '../domain/ports/out/SessionBarrier';
 import { readPublicEnv } from './public-env';
 import { resolveSupabaseConfig } from './supabase-config';
@@ -38,6 +43,8 @@ interface AuthWiring {
   readonly gateway: AuthGateway;
   // Barrera de sesión provisional: el mismo almacenamiento protegido que usa el SDK
   readonly sessionBarrier?: SessionBarrier;
+  // Recuperación de contraseña por OTP (clientes de Supabase aislados del de la sesión)
+  readonly passwordRecovery: PasswordRecoveryGateway;
 }
 
 function createAuthWiring(): AuthWiring {
@@ -49,13 +56,13 @@ function createAuthWiring(): AuthWiring {
     const store = isNative ? new NativeSecureSessionStore() : new MemorySessionStore();
     const storageKey = isNative ? authStorageKey(config.projectRef) : authStorageKey(config.projectRef, crypto.randomUUID());
     // El SDK solo recibe el almacenamiento protegido por la barrera
-    const { client, gateway, sessionBarrier } = createSupabaseAuth(config, store, { storageKey, fetch });
+    const { client, gateway, sessionBarrier, passwordRecovery } = createSupabaseAuth(config, store, { storageKey, fetch });
     bindAutoRefreshToAppState(client);
-    return { gateway, sessionBarrier };
+    return { gateway, sessionBarrier, passwordRecovery };
   } catch (error) {
     // Solo el nombre del error, nunca la configuración
     console.error('Autenticación sin configurar:', error instanceof Error ? error.name : 'Error');
-    return { gateway: new MisconfiguredAuthGateway() };
+    return { gateway: new MisconfiguredAuthGateway(), passwordRecovery: new MisconfiguredPasswordRecoveryGateway() };
   }
 }
 
@@ -63,6 +70,10 @@ const wiring = createAuthWiring();
 export const authUseCases: AuthUseCases = new AuthApplicationService(wiring.gateway, {
   operationTimeoutMs: AUTH_TIMEOUTS.operationMs,
   ...(wiring.sessionBarrier ? { sessionBarrier: wiring.sessionBarrier } : {}),
+});
+
+export const passwordRecoveryUseCases: PasswordRecoveryUseCases = new PasswordRecoveryService(wiring.passwordRecovery, {
+  closeLocalSession: closeRecoveredSession(authUseCases),
 });
 
 // Al volver al primer plano se revalida: el token pudo vencer con la app pausada

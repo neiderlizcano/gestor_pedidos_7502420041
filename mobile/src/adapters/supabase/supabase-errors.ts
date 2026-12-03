@@ -44,6 +44,11 @@ export function toAuthError(error: unknown): AuthError {
   if (code === 'signup_disabled' || code === 'email_provider_disabled') {
     return new AuthError('SIGNUP_DISABLED', 'El registro no está disponible.');
   }
+  // Recuperación de contraseña (GoTrue usa otp_expired también para un código incorrecto)
+  if (code === 'otp_expired' || code === 'otp_disabled') {
+    return new AuthError('OTP_INVALID_OR_EXPIRED', 'El código no es válido o caducó.');
+  }
+  if (code === 'same_password') return new AuthError('SAME_PASSWORD', 'La contraseña nueva es igual a la anterior.');
   if (error.status === 429 || code.startsWith('over_')) {
     return new AuthError('RATE_LIMITED', 'Demasiados intentos. Espera un momento.');
   }

@@ -1,9 +1,11 @@
 import { inject, type InjectionKey } from 'vue';
 import type { AuthUseCases } from '../application/ports/in/auth-use-cases';
+import type { PasswordRecoveryUseCases } from '../application/ports/in/password-recovery-use-cases';
 import type { UseCases } from '../application/ports/in/use-cases';
 
 export const USE_CASES: InjectionKey<UseCases> = Symbol('use-cases');
 export const AUTH_USE_CASES: InjectionKey<AuthUseCases> = Symbol('auth-use-cases');
+export const PASSWORD_RECOVERY_USE_CASES: InjectionKey<PasswordRecoveryUseCases> = Symbol('password-recovery-use-cases');
 
 export function useApplication(): UseCases {
   const app = inject(USE_CASES);
@@ -16,4 +18,11 @@ export function useAuth(): AuthUseCases {
   const auth = inject(AUTH_USE_CASES);
   if (!auth) throw new Error('Falta configurar la autenticación.');
   return auth;
+}
+
+// Recuperación de contraseña por código OTP (C4-03D)
+export function usePasswordRecovery(): PasswordRecoveryUseCases {
+  const recovery = inject(PASSWORD_RECOVERY_USE_CASES);
+  if (!recovery) throw new Error('Falta configurar la recuperación de contraseña.');
+  return recovery;
 }

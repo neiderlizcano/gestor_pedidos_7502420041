@@ -17,7 +17,7 @@ export type SupabaseAuthApi = Pick<
  * el pasado (el propio SDK lo renueva). null significa no comprobable: ausente, 0 (el SDK lo trata
  * como «sin vencimiento»), NaN, Infinity, texto o un valor que desborda al pasarlo a milisegundos.
  */
-function toExpiresAt(expiresAtSeconds: unknown): number | null {
+export function toExpiresAt(expiresAtSeconds: unknown): number | null {
   if (typeof expiresAtSeconds !== 'number' || !Number.isFinite(expiresAtSeconds) || expiresAtSeconds === 0) return null;
   const ms = expiresAtSeconds * 1000;
   return Number.isFinite(ms) ? ms : null;

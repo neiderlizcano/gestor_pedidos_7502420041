@@ -3,7 +3,7 @@ import { hasUsableSession, hasVerifiableExpiry, type SessionState } from '../../
 /**
  * Acceso de cada ruta:
  * - public: siempre visible (diagnóstico, acerca de); no espera a la sesión.
- * - guest: solo sin sesión (login, registro).
+ * - guest: solo sin sesión (login, registro, recuperación de contraseña).
  * - private: solo con sesión. Es el valor por defecto si una ruta no lo declara.
  */
 export type RouteAccess = 'public' | 'guest' | 'private';
@@ -11,6 +11,7 @@ export type RouteAccess = 'public' | 'guest' | 'private';
 export const HOME_PATH = '/inicio';
 export const LOGIN_PATH = '/login';
 export const REGISTER_PATH = '/registro';
+export const RECOVER_PATH = '/recuperar';
 
 export interface RouteTarget {
   readonly fullPath: string;
@@ -25,7 +26,7 @@ export interface NavigationRedirect {
 
 export type NavigationDecision = true | NavigationRedirect;
 
-const GUEST_PATHS = [LOGIN_PATH, REGISTER_PATH];
+const GUEST_PATHS = [LOGIN_PATH, REGISTER_PATH, RECOVER_PATH];
 
 // Solo rutas internas de la app; evita redirecciones abiertas y bucles hacia login
 export function safeRedirect(raw: unknown): string | null {

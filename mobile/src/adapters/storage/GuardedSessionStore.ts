@@ -1,5 +1,5 @@
 import { AuthError } from '../../domain/exceptions/AuthError';
-import type { BarrierState, SessionBarrier } from '../../domain/ports/out/SessionBarrier';
+import type { BarrierState, SessionBarrier, StoredAccount } from '../../domain/ports/out/SessionBarrier';
 import type { InspectableSessionStore, SessionStore, StoredItem } from '../../domain/ports/out/SessionStore';
 
 const MARKER_PREFIX = 'provisional-v1:';
@@ -7,6 +7,8 @@ const MARKER_PREFIX = 'provisional-v1:';
 const MARKER_FORMAT = /^provisional-v1:[A-Za-z0-9-]{8,64}$/;
 // Marca de recuperación pendiente: cualquier contenido cuenta (falla cerrado)
 const RECOVERY_MARKER = 'recovery-v1';
+// I5: registro de cambio de contraseña de una cuenta (cualquier contenido cuenta: falla cerrado)
+const PASSWORD_CHANGED_MARKER = 'password-changed-v1';
 const barrierError = () => new AuthError('STORAGE', 'No se pudo confirmar la barrera de sesión.');
 
 const randomId = (): string =>
@@ -31,6 +33,16 @@ function tagOf(stored: string): string | null {
 }
 const untagged = (stored: string) => stored.slice(stored.indexOf(TAG_SEPARATOR) + TAG_SEPARATOR.length);
 
+// Cuenta del valor que guarda el SDK (JSON con user.id); null si no se puede identificar
+function accountOf(value: string): string | null {
+  try {
+    const id = (JSON.parse(value) as { user?: { id?: unknown } } | null)?.user?.id;
+    return typeof id === 'string' && id.length > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Almacenamiento que usa directamente el SDK de Supabase, con la barrera de sesión.
  *
@@ -39,19 +51,21 @@ const untagged = (stored: string) => stored.slice(stored.indexOf(TAG_SEPARATOR) 
  * derecho a leerla (login o registro propio, cierre que la revoca). En cualquier otro caso el SDK recibe null:
  * no puede leer, restaurar ni renovar esa sesión. No llama nunca al SDK (sin recursión).
  *
- * Tres registros en el mismo almacenamiento (cifrado en Android, sin cambios en C4-03B):
+ * Registros en el mismo almacenamiento (cifrado en Android, sin cambios en C4-03B):
  * - la sesión, etiquetada con la marca mientras una operación la tiene (viaja con los datos);
  * - la marca aparte (<sesión>:provisional): login en curso o cierre pedido;
- * - la marca de recuperación (<sesión>:recovery): tras un TIMEOUT, exige recover().
+ * - la marca de recuperación (<sesión>:recovery): tras un TIMEOUT, exige recover();
+ * - I5, por cuenta (<sesión>:password-changed:<cuenta>): su contraseña cambió. Una sesión de esa
+ *   cuenta no se restaura (se trata como provisional ajena) ni se confirma, salvo por una operación
+ *   posterior al cambio, que lo retira en su confirmación.
  *
  * Punto de confirmación (commit): se retiran la marca aparte y la de recuperación (comprobado) y
  * la sesión se reescribe sin etiqueta. Esa escritura es el punto de confirmación; si falla, decide
  * lo que quedó en disco. Antes, nada es restaurable; después, la sesión está confirmada y ningún
  * fallo posterior lo cambia.
  *
- * Exclusión: todas las operaciones sobre la barrera y sobre la clave de sesión se ejecutan de una
- * en una, de modo que ninguna lectura cae entre el descarte de una marca dañada y su reposición.
- * La única excepción es requireRecovery, que solo añade una restricción (ver su comentario).
+ * Las lecturas y retiradas de marcas se serializan con el acceso a la sesión. Las escrituras de
+ * requireRecovery y recordPasswordChange pueden empezar sin esperar a esa cola.
  */
 export class GuardedSessionStore implements SessionStore, SessionBarrier {
   // Marca de la operación en curso en este proceso (la única que puede leer su sesión provisional)
@@ -60,6 +74,8 @@ export class GuardedSessionStore implements SessionStore, SessionBarrier {
   private quarantined = false;
   private lock: Promise<void> = Promise.resolve();
   private readonly recoveryKey: string;
+  // Indica qué cambio sigue pendiente en este proceso, aunque su registro no se pueda escribir.
+  private readonly pendingPasswordChanges = new Map<string, symbol>();
 
   constructor(
     private readonly base: InspectableSessionStore,
@@ -82,7 +98,15 @@ export class GuardedSessionStore implements SessionStore, SessionBarrier {
       const stored = await this.base.getItem(key);
       if (stored === null) return null;
       const tag = tagOf(stored);
-      if (tag === null) return stored;
+      if (tag === null) {
+        // I5 pudo comenzar mientras se esperaba la lectura. Solo el cierre dueño de la barrera
+        // puede usar en ese caso la sesión anterior para revocarla.
+        if (barrier.kind !== 'provisional' && this.pendingPasswordChanges.size > 0) {
+          const account = accountOf(stored);
+          if (account !== null && this.pendingPasswordChanges.has(account)) return null;
+        }
+        return stored;
+      }
       // Etiquetada: solo la ve la operación que la escribió
       return tag === this.ownMarker ? untagged(stored) : null;
     });
@@ -113,8 +137,8 @@ export class GuardedSessionStore implements SessionStore, SessionBarrier {
     });
   }
 
-  commit(): Promise<void> {
-    return this.exclusive(() => this.commitNow());
+  commit(canConfirm?: (userId: string | null) => boolean): Promise<void> {
+    return this.exclusive(() => this.commitNow(canConfirm));
   }
 
   close(): void {
@@ -148,6 +172,44 @@ export class GuardedSessionStore implements SessionStore, SessionBarrier {
    */
   async requireRecovery(): Promise<void> {
     if (!(await this.writeVerified(this.recoveryKey, RECOVERY_MARKER))) throw barrierError();
+  }
+
+  /**
+   * I5. Fuera de la sección exclusiva, como requireRecovery: solo añade una restricción, y debe
+   * llegar a disco aunque haya una confirmación en curso (que lo consultará antes de su escritura
+   * final o, si ya la hizo, quedará sin restaurar al reabrir).
+   */
+  recordPasswordChange(userId: string): Promise<boolean> {
+    this.pendingPasswordChanges.set(userId, Symbol());
+    return this.writeVerified(this.passwordChangedKey(userId), PASSWORD_CHANGED_MARKER);
+  }
+
+  clearPasswordChange(userId: string, stillCurrent: () => boolean): Promise<void> {
+    return this.exclusive(async () => {
+      if (!stillCurrent()) return;
+      const pending = this.pendingPasswordChanges.get(userId);
+      try {
+        await this.removeVerified(this.passwordChangedKey(userId));
+      } catch {
+        return;
+      }
+      if (this.pendingPasswordChanges.get(userId) === pending) this.pendingPasswordChanges.delete(userId);
+    });
+  }
+
+  storedAccount(): Promise<StoredAccount> {
+    return this.exclusive(async () => {
+      let session: StoredItem;
+      try {
+        session = await this.base.readItem(this.sessionKey);
+      } catch {
+        return { kind: 'unreadable' };
+      }
+      if (session.state === 'absent') return { kind: 'absent' };
+      if (session.state !== 'present') return { kind: 'unreadable' };
+      const value = tagOf(session.value) === null ? session.value : untagged(session.value);
+      return { kind: 'present', userId: accountOf(value) };
+    });
   }
 
   clearRecovery(begin?: () => boolean): Promise<void> {
@@ -212,6 +274,25 @@ export class GuardedSessionStore implements SessionStore, SessionBarrier {
     if (session.state !== 'present') return { kind: 'absent' };
     const tag = tagOf(session.value);
     if (tag !== null) return { kind: 'provisional', ownedHere: tag === this.ownMarker };
+    // I5: sesión de una cuenta cuya contraseña cambió: nadie la restaura (como provisional ajena)
+    const account = accountOf(session.value);
+    if (account !== null) {
+      if (this.pendingPasswordChanges.has(account)) return { kind: 'provisional', ownedHere: false };
+      let changed: StoredItem;
+      try {
+        changed = await this.base.readItem(this.passwordChangedKey(account));
+      } catch {
+        return { kind: 'uncertain', cause: 'unreadable' };
+      }
+      // Android descarta un registro dañado al leerlo. Reponerlo evita que otra apertura trate
+      // la pérdida como ausencia. Si falla la reposición, este proceso sigue bloqueando la cuenta.
+      if (changed.state === 'damaged' && !this.pendingPasswordChanges.has(account)) {
+        await this.recordPasswordChange(account);
+      }
+      if (changed.state !== 'absent' || this.pendingPasswordChanges.has(account)) {
+        return { kind: 'provisional', ownedHere: false };
+      }
+    }
     let recovery: StoredItem;
     try {
       recovery = await this.base.readItem(this.recoveryKey);
@@ -223,7 +304,7 @@ export class GuardedSessionStore implements SessionStore, SessionBarrier {
     return { kind: 'absent' };
   }
 
-  private async commitNow(): Promise<void> {
+  private async commitNow(canConfirm?: (userId: string | null) => boolean): Promise<void> {
     try {
       // 1. Marca aparte fuera (comprobado); la sesión, si es de esta operación, sigue etiquetada
       await this.removeVerified(this.barrierKey);
@@ -236,9 +317,24 @@ export class GuardedSessionStore implements SessionStore, SessionBarrier {
         return;
       }
       if (tag !== this.ownMarker) throw barrierError();
+      const plain = untagged(session.value);
+      const account = accountOf(plain);
+      const pending = account === null ? undefined : this.pendingPasswordChanges.get(account);
+      // I5: decide quien llama (¿operación anterior a un cambio de contraseña de la cuenta?). Se
+      // evalúa en el mismo turno en que empieza cada escritura que la haría efectiva
+      const allowed = () => !canConfirm || canConfirm(account);
+      if (!allowed()) throw barrierError();
+      if (account !== null) {
+        // Operación posterior al cambio: su registro deja de aplicar (lo sustituye esta sesión)
+        const changed = await this.base.readItem(this.passwordChangedKey(account));
+        if (changed.state !== 'absent') {
+          if (!allowed()) throw barrierError();
+          await this.removeVerified(this.passwordChangedKey(account));
+        }
+      }
       // La sesión nueva sustituye a la anterior: su recuperación pendiente deja de aplicar
       await this.removeVerified(this.recoveryKey);
-      const plain = untagged(session.value);
+      if (!allowed()) throw barrierError();
       // 2. Punto de confirmación: la sesión se reescribe sin etiqueta
       try {
         await this.base.setItem(this.sessionKey, plain);
@@ -246,6 +342,10 @@ export class GuardedSessionStore implements SessionStore, SessionBarrier {
         // La escritura pudo llegar o no: decide lo que quedó en disco
         const after = await this.base.readItem(this.sessionKey).catch(() => null);
         if (!(after?.state === 'present' && after.value === plain)) throw barrierError();
+      }
+      // Una notificación más reciente puede haberse intercalado durante la escritura final.
+      if (account !== null && this.pendingPasswordChanges.get(account) === pending) {
+        this.pendingPasswordChanges.delete(account);
       }
     } catch {
       throw barrierError();
@@ -272,6 +372,10 @@ export class GuardedSessionStore implements SessionStore, SessionBarrier {
     await this.removeVerified(this.recoveryKey).catch(() => undefined);
     this.quarantined = false;
     this.signOutMarker = null;
+  }
+
+  private passwordChangedKey(userId: string): string {
+    return `${this.sessionKey}:password-changed:${encodeURIComponent(userId)}`;
   }
 
   private async writeVerified(key: string, value: string): Promise<boolean> {

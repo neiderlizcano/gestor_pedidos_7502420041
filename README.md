@@ -119,7 +119,7 @@ Los archivos publicables se entregan mediante operaciones Git revisadas. No se i
 
 ## Unidad 4 — Cliente Ionic Vue (`mobile/`)
 
-Cliente multiplataforma con inicio de sesión, registro y navegación autenticada sobre Supabase Auth, y una pantalla pública de diagnóstico que comprueba `GET /actuator/health` del backend en Render. Las funciones de pedidos y perfil se incorporarán en los siguientes cortes. El proyecto nativo de Capacitor está en `mobile/android/` y es independiente del proyecto Kotlin de Unidad 3 en `android/`.
+Cliente multiplataforma con inicio de sesión, registro, recuperación de contraseña por código OTP y navegación autenticada sobre Supabase Auth, y una pantalla pública de diagnóstico que comprueba `GET /actuator/health` del backend en Render. Las funciones de pedidos y perfil se incorporarán en los siguientes cortes. El proyecto nativo de Capacitor está en `mobile/android/` y es independiente del proyecto Kotlin de Unidad 3 en `android/`.
 
 ### Arquitectura
 
@@ -211,6 +211,12 @@ Infraestructura de C4-03B, usada por las pantallas de C4-03C (ver [Pantallas de 
     - **I3, red:** ninguna operación de red que pueda crear o renovar una sesión (login, registro, refresh, renovación forzada) empieza con el plazo vencido. La revocación sí puede empezar después, porque solo reduce el acceso. El refresh que el SDK hace por su cuenta durante una operación de la app también se controla (`SessionRequestGate`, en el transporte): la primera petición solo sale con la marca de autorización en disco y el plazo vigente; los reintentos del SDK de esa misma renovación sí salen. Las renovaciones automáticas del SDK fuera de una operación de la app no tienen ese plazo y nunca conceden acceso por sí solas.
     - **I4, autorización persistente:** la autorización de la app es independiente de que el SDK tenga tokens. La marca de recuperación (`<clave de sesión>:recovery`) se escribe y verifica **antes** de cualquier lectura que pueda renovar (arranque, token vencido o próximo a vencer); si no se puede escribir, no se envía nada (`STORAGE`) y solo «Reintentar» devuelve el acceso. Si la renovación termina en plazo, retirar la marca es el punto de confirmación; si la operación vence, la marca ya está en disco, así que `TIMEOUT` solo se informa con la marca verificada y ninguna instancia concede acceso sin `recover()` o un login nuevo. Una operación que vence en la cola no escribe nada, para no deshacer un resultado posterior ya confirmado. La marca no oculta la sesión al SDK: ocultársela en mitad de un refresh le haría descartar los tokens rotados.
     - **I4b, `recover()`:** devuelve éxito solo con la marca retirada y verificada. La retirada empieza dentro del plazo y no espera más de 5 s su confirmación; sin ella responde `STORAGE`, sin acceso en este proceso, y una retirada que termina después no cambia ese resultado.
+    - **I5, cambio de contraseña confirmado (`closeSessionsOf`, añadido en C4-03D).** Invariante: desde que la app sabe que la contraseña de la cuenta U cambió, ninguna sesión de U obtenida por una operación pedida **antes** llega a ser visible, confirmada ni restaurable; solo una operación posterior puede volver a hacer efectiva una sesión de U. Cada operación lleva un número de orden fijado al pedirla, y el cambio se aplica en el acto, antes de cualquier espera, en los tres puntos donde una sesión se hace efectiva:
+      - **restaurar:** registro persistente por cuenta (`<clave de sesión>:password-changed:<cuenta>`), escrito y verificado sin esperar a operaciones en curso. El proceso mantiene el bloqueo aunque falle la escritura. Si Android detecta y descarta un registro dañado al leerlo, la app repone el registro y conserva el bloqueo local aunque falle la reposición;
+      - **confirmar:** el login (`commit`) y la retirada de la marca de recuperación (`recover()` o una renovación) comprueban, dentro de la sección exclusiva del almacenamiento y antes de cada escritura que confirma, si la operación es anterior al cambio. Si lo es, el login responde `SESSION_EXPIRED` e invalida la sesión provisional, y la renovación conserva su marca. El login también comprueba si el cambio llegó durante la escritura final, antes de devolver el resultado;
+      - **mostrar:** ninguna operación anterior al cambio publica `signedIn` de U (`SESSION_EXPIRED`).
+
+      La sesión guardada de U se cierra con las garantías de I2 solo si se identifica como de U: es la visible (`signOut()` inmediato) o la lee un cierre condicional en la cola, detrás de todo lo pendiente. La identidad sale solo de la sesión visible o de lo guardado, nunca de una sesión anterior. Una lectura fallida o un valor sin identificar no se tratan como ausencia ni como otra cuenta: no se borra ni se revoca nada, y el registro impide restaurar una sesión de U. El registro se retira cuando la sesión de U ya se cerró o no estaba (nunca si lo sustituyó un cambio más reciente de U), o cuando una operación posterior confirma una sesión nueva de U. Las demás cuentas no cambian.
   - **Límite (no es un defecto de diseño):**
     - si el almacenamiento no completa ninguna operación persistente (no puede escribir la etiqueta ni la marca), no se puede dejar constancia de nada. En ese caso el login falla antes de enviar credenciales o la sesión no llega a guardarse;
     - si una operación de almacenamiento no responde nunca durante la confirmación, quien llama espera esa respuesta en lugar de recibir `TIMEOUT`, porque informar `TIMEOUT` sin saber si la sesión quedó confirmada sería incoherente;
@@ -275,6 +281,7 @@ Infraestructura de C4-03B, usada por las pantallas de C4-03C (ver [Pantallas de 
 | --- | --- | --- |
 | `/login` | Solo sin sesión | Inicio de sesión |
 | `/registro` | Solo sin sesión | Creación de cuenta y aviso de confirmación por correo |
+| `/recuperar` | Solo sin sesión | Recuperación de contraseña por código OTP (pasos internos); nunca concede acceso |
 | `/inicio` | Con sesión | Cuenta actual y cierre de sesión |
 | `/diagnostico` y `/acerca` | Públicas | Estado del servidor e información; no esperan a la sesión |
 
@@ -338,14 +345,72 @@ Infraestructura de C4-03B, usada por las pantallas de C4-03C (ver [Pantallas de 
 4. **Comprobar:**
    - registro con y sin confirmación por correo (según la configuración del proyecto);
    - login correcto, contraseña incorrecta y correo sin confirmar;
-   - cierre de sesión y reapertura de la app.
+   - cierre de sesión y reapertura de la app;
+   - recuperación de contraseña: requiere enviar correos reales y cambia la contraseña de la cuenta usada (ver [Recuperación de contraseña](#recuperación-de-contraseña-c4-03d)).
+
+### Recuperación de contraseña (C4-03D)
+
+Reutiliza el contrato de Supabase Auth de la Unidad 3 (`android/`): `POST /auth/v1/recover` con el correo, `POST /auth/v1/verify` con `type: "recovery"` y `PUT /auth/v1/user` con la nueva contraseña y el token de la sesión de recuperación. No hay backend ni servicio propio en este flujo. Se usa a través de las interfaces públicas del SDK: `resetPasswordForEmail`, `verifyOtp`, `updateUser` y `signOut`.
+
+- **Flujo (`/recuperar`, una sola ruta con pasos internos):**
+  1. «¿Olvidaste tu contraseña?» en el login abre la vista.
+  2. **Correo:** se pide el código. La respuesta es la misma exista o no la cuenta.
+  3. **Código:** se verifica. Se puede reenviar tras una espera local de 60 s, con cuenta atrás, y cambiar de correo.
+  4. **Nueva contraseña y confirmación.**
+  5. **Hecho:** vuelve al login con el aviso «Tu contraseña se actualizó…». Nunca se inicia sesión automáticamente.
+  - Salir de la vista (Volver, el «atrás» del sistema o cualquier navegación) abandona la recuperación: lo que llegue después se ignora y no queda ninguna recuperación utilizable (una petición aún en curso conserva su cliente, ya sellado, hasta terminar o agotar su plazo de 10 s). Ver «Cancelación y operaciones pendientes».
+- **Aislamiento (`adapters/supabase/createRecoveryClient.ts`):** `verifyOtp` guarda la sesión que devuelve y emite `PASSWORD_RECOVERY`, así que la recuperación **no** usa el cliente de la app. Cada recuperación usa un cliente nuevo con:
+  - almacenamiento propio en memoria y una clave única (tampoco comparte el `BroadcastChannel` que el SDK nombra con la clave);
+  - `autoRefreshToken` y `detectSessionInUrl` desactivados;
+  - flujo implícito, sin PKCE (el OTP no lo necesita);
+  - el mismo transporte con plazo de 10 s, fuera de `SessionRequestGate`;
+  - cualquier renovación (`grant_type=refresh_token`) respondida localmente con un rechazo, sin salir a la red.
+  - Resultado: la sesión de recuperación nunca llega a `GuardedSessionStore`, a los avisos ni al estado de la app, y verificar el código no concede acceso a rutas privadas. Lo comprueban las pruebas reabriendo el almacenamiento.
+- **Servicio (`PasswordRecoveryService`):**
+  - **Generaciones:** cada petición, cambio de correo o cancelación toma una generación nueva. Una respuesta de una recuperación anterior se ignora y, si trae una recuperación verificada, se descarta.
+  - **Sin peticiones simultáneas:** mientras hay una en curso no se acepta otra.
+  - **Vencimiento efectivo:** se usa el `expires_at` que devuelve `/verify`, sin suponer una duración fija. Sin uno comprobable, la recuperación no se acepta. Con menos de 5 s restantes no se envía el cambio y hay que pedir otro código.
+  - **Rechazo confirmado** (contraseña débil o igual a la anterior, 429): se corrige con la misma recuperación, sin pedir otro código.
+  - **Resultado incierto** (red, plazo, 5xx o respuesta sin el usuario de la recuperación): no se repite automáticamente. La recuperación se descarta y la vista explica que no se pudo confirmar el cambio, con opción de iniciar sesión o empezar otra recuperación.
+  - **Tras el cambio:** se aplica I5 a la cuenta cuya contraseña cambió (`close-recovered-session.ts` → `closeSessionsOf`). Ni su sesión local ni la que pudiera resultar de un login, `recover()` o una renovación de esa cuenta pedidos antes conceden acceso ni quedan restaurables, también si el proceso se interrumpe después de escribir el registro. La sesión identificada como de esa cuenta se cierra. La de otra cuenta no se toca, esté abierta, entrando o renovándose, ni siquiera si su lectura falla. Un login posterior al cambio funciona con normalidad. El cierre se pide en el acto y no se espera: puede completarse después de que la vista vuelva al login. Nunca se abre una sesión.
+- **Cancelación y operaciones pendientes:**
+  - Cancelar (salir de la vista o cambiar de correo) deja de esperar la respuesta, pero **no detiene una petición ya enviada ni puede deshacer un cambio de contraseña que el servidor ya haya aplicado**. Si esa respuesta llega después y confirma el cambio, se sigue aplicando lo que corresponde a esa cuenta: se descarta su recuperación y se cierra su sesión local si estuviera abierta. No se muestra en la recuperación posterior ni la afecta.
+  - El formulario distingue cada flujo (cada salida o cambio de correo empieza uno nuevo): una respuesta de un flujo anterior no borra los campos, ni muestra mensajes, ni cambia el paso, la carga o la navegación del flujo vigente.
+  - **Descarte de los clientes temporales:** cada cliente de recuperación se libera al terminar, fallar o descartarse su operación.
+    - Al descartar, su almacenamiento en memoria se sella **en el acto**, de forma síncrona y antes de cualquier petición: se vacía y ya no guarda ni devuelve nada. Una respuesta tardía de `verifyOtp` o `updateUser` no puede volver a dejar una sesión de recuperación utilizable, tanto si `/logout` aún no respondió como si responde bien o falla.
+    - La revocación remota es una operación aparte: usa el token guardado en memoria al verificar (`auth.admin.signOut(token, 'local')`, la misma petición `POST /logout?scope=local` que usa `signOut` del SDK) y nunca reabre el almacenamiento.
+    - Cuando terminan lo que siga en curso con ese cliente y la revocación, se llama a `auth.dispose()` del SDK, que cierra su `BroadcastChannel` y retira su oyente de `visibilitychange`.
+    - El cliente principal de la app no se toca. Una recuperación nueva siempre usa un cliente nuevo.
+- **Validaciones:**
+  - correo, con el mismo validador que el login;
+  - código: solo dígitos, entre 6 y 10, el rango que permite Supabase, porque la longitud configurada en el proyecto no se conoce desde la app; se ignoran espacios y guiones al pegarlo;
+  - contraseña: la misma política del registro (8 a 72 caracteres) y confirmación. El servidor puede exigir más (`WEAK_PASSWORD`).
+- **Errores nuevos de `AuthError`:** `OTP_INVALID_OR_EXPIRED` (GoTrue usa `otp_expired` también para un código incorrecto) y `SAME_PASSWORD`. Los límites reales del servicio (429, `over_email_send_rate_limit`) llegan como `RATE_LIMITED`, aparte de la espera local de 60 s.
+- **Límites (verificados en el código y en las pruebas):**
+  - **Revocación remota de mejor esfuerzo:** al terminar o descartar una recuperación se intenta revocar su sesión con `auth.admin.signOut(token, 'local')` (`POST /logout?scope=local`). Esa interfaz sí devuelve los errores, incluidos 401, 403, 404, 5xx y fallos de red, pero el adaptador **descarta el resultado**: no lo informa, no lo reintenta y no cambia nada local. Por eso la app no afirma que la revocación se haya producido. La sesión siempre se descarta de la memoria local. No se puede afirmar que su refresh token caduque junto con el JWT.
+  - **Revocación de una recuperación vencida:** no se envía nada (según el vencimiento informado por `/verify`).
+  - **Límites de I5 (inevitables con este almacenamiento):**
+    - I5 solo actúa en esta app y desde que recibe la confirmación del cambio. Un login con la contraseña anterior pedido **después** se trata como uno nuevo: es el servidor quien debe rechazarlo.
+    - La protección persistente empieza cuando el registro de la cuenta queda escrito. Si el almacenamiento no puede escribirlo, o Android termina el proceso antes, una sesión de esa cuenta ya confirmada en disco (por ejemplo, la retirada de la marca de `recover()` ya completada) puede restaurarse al reabrir. Dentro del proceso sigue sin concederse acceso. Un login cuya confirmación final aún no empezó nunca queda confirmado.
+    - Varias escrituras en el almacenamiento no son atómicas entre sí. El diseño no supone atomicidad, sino que el almacenamiento ejecuta las operaciones en el orden en que se piden: cada comprobación se hace en el mismo turno en que empieza la escritura que protege. En Android, `SecureFileStore` sincroniza cada operación y el plugin no usa hilos propios; el orden lo da el hilo de plugins de Capacitor, sin una prueba específica en dispositivo. Las pruebas usan un almacenamiento en orden.
+    - Si la sesión guardada no se puede leer o identificar cuando decide el cierre en cola, no se borra (podría ser de otra cuenta). Si es de la cuenta cambiada, el registro impide restaurarla y la invalida la siguiente apertura que la lea.
+  - **Otras sesiones abiertas:** la app solo cierra la sesión local de este dispositivo. Si cambiar la contraseña cierra las sesiones de la cuenta en otros dispositivos depende del servidor; no se ha comprobado.
+  - **Varias instancias del SDK:** en el navegador, el SDK puede avisar por consola de que hay varias instancias de GoTrueClient; las claves distintas evitan que compartan nada.
+- **No verificado desde el repositorio:** el envío de correo con Brevo como SMTP, la plantilla del correo de recuperación (que debe incluir el código, `{{ .Token }}`), la longitud y la caducidad del OTP, los límites de envío y la política de contraseñas son configuración remota de Supabase. No están en el código ni se han comprobado con correos reales.
+- **Pruebas:**
+  - `password-recovery-sdk.spec.ts`: SDK real con respuestas simuladas. Cubre los contratos HTTP, el aislamiento con reapertura, el vencimiento sin renovación, las respuestas tardías y el reinicio del proceso.
+  - `PasswordRecoveryService.spec.ts`: pasos, reenvío, concurrencia, rechazos y resultado incierto.
+  - `recovery-forms.spec.ts`: validaciones, ruta, mensajes, cuenta atrás y salida de la vista.
+  - `password-change-i5.spec.ts`: I5 frente a los puntos de confirmación persistente. Cubre `recover()` con renovación en curso para la misma cuenta y para otra, e interrupciones del proceso durante la confirmación de login y de `recover()` con reapertura. También cubre el login nuevo tras la interrupción, fallos de inspección y de lectura del valor guardado sin borrar a otra cuenta, el login pendiente de otra cuenta con una identidad anterior distinta y los errores que devuelve `auth.admin.signOut`.
+  - `password-recovery-residual.spec.ts`: hallazgos residuales H1 y H2. Cubre, con reapertura, login y renovación pendientes de la misma cuenta y de otra, sesión abierta de otra cuenta y login nuevo posterior al cambio. También cubre el sellado durante el descarte con `/logout` pendiente, correcto o con 503, y la conservación de H3 y H4.
+  - `password-recovery-audit.spec.ts`: hallazgos de la auditoría de C4-03D con el SDK real. Cubre que un cambio tardío no cierre la sesión de otra cuenta, que un cliente descartado no vuelva a guardar la sesión, la liberación de canales y oyentes, y que una respuesta antigua no altere el formulario posterior. Incluye controles del comportamiento normal.
 
 ### Ejecución, pruebas y compilación
 
 | Comando | Resultado |
 | --- | --- |
 | `npm run dev` | Servidor de desarrollo en `http://localhost:5174` con proxy hacia el backend |
-| `npm test` | Pruebas (Vitest) de configuración, salud, autenticación, registro, adaptador Supabase, almacenamiento, formularios, guardas y transiciones de navegación. Incluye pruebas con el SDK real contra un servidor de Auth simulado y dos contextos en hilos separados |
+| `npm test` | Pruebas (Vitest) de configuración, salud, autenticación, registro, recuperación de contraseña, adaptador Supabase, almacenamiento, formularios, guardas y transiciones de navegación. Incluye pruebas con el SDK real contra un servidor de Auth simulado y dos contextos en hilos separados |
 | `npm run typecheck` | Verificación de tipos con `vue-tsc` |
 | `npm run build` | Verificación de tipos y compilación web en `mobile/dist/` |
 | `npm run preview` | Sirve `dist/` en `http://localhost:4174` con el mismo proxy |

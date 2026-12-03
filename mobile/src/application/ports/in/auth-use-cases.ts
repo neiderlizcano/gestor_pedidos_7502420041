@@ -14,5 +14,12 @@ export interface AuthUseCases {
   signUp(email: string, password: string): Promise<SignUpResult>;
   // Resuelve cuando la sesión local se confirmó cerrada; el resultado dice qué pasó en el servidor
   signOut(): Promise<SignOutResult>;
+  /**
+   * La contraseña de la cuenta `userId` cambió (confirmado por el servidor). Cierra la sesión local
+   * de esa cuenta si la hay o puede llegar a haberla por una operación pedida antes (login o
+   * renovación pendientes), que ya no concede acceso ni queda restaurable. No toca la sesión de
+   * otra cuenta ni las operaciones pedidas después. Nunca abre sesión.
+   */
+  closeSessionsOf(userId: string): Promise<void>;
   subscribe(listener: SessionStateListener): () => void;
 }

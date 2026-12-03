@@ -8,6 +8,17 @@
  *   en mitad de un refresh le haría descartar los tokens rotados.
  * - uncertain: marca dañada (damaged) o imposible de leer (unreadable). Falla cerrado.
  */
+/**
+ * Cuenta de la sesión guardada, leída sin pasar por la visibilidad del SDK:
+ * - absent: no hay sesión (verificado);
+ * - present: hay sesión; userId es su cuenta (null si el valor no permite identificarla);
+ * - unreadable: no se pudo leer o los datos están dañados. Nunca equivale a ausencia.
+ */
+export type StoredAccount =
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'present'; readonly userId: string | null }
+  | { readonly kind: 'unreadable' };
+
 export type BarrierState =
   | { readonly kind: 'absent' }
   | { readonly kind: 'provisional'; readonly ownedHere: boolean }
@@ -26,8 +37,11 @@ export interface SessionBarrier {
    * Confirma la sesión de la operación en curso. El punto de confirmación es la reescritura de la
    * sesión sin etiqueta: si se completa, la sesión está confirmada y commit resuelve; si no, rechaza
    * y la sesión sigue provisional (o su estado lo decide lo que quedó en disco).
+   * I5: canConfirm(cuenta) se evalúa dentro de la sección exclusiva justo antes de retirar el
+   * registro de cambio de contraseña de esa cuenta y antes de la escritura de confirmación; si
+   * devuelve false, no se confirma (rechaza y la sesión sigue provisional).
    */
-  commit(): Promise<void>;
+  commit(canConfirm?: (userId: string | null) => boolean): Promise<void>;
   // Termina la operación sin confirmar: la sesión vuelve a quedar oculta
   close(): void;
   /**
@@ -54,4 +68,19 @@ export interface SessionBarrier {
   clearRecovery(begin?: () => boolean): Promise<void>;
   // ¿Hay una sesión guardada, aunque esté oculta? Ante la duda, true
   hasStoredSession(): Promise<boolean>;
+  /**
+   * I5: registro persistente de que la contraseña de la cuenta cambió. Desde que está en disco,
+   * ninguna sesión de esa cuenta se restaura ni se confirma salvo por una operación posterior
+   * (commit con canConfirm, que lo retira). Solo añade una restricción: se escribe en el acto, sin
+   * esperar a operaciones en curso. Resuelve true si quedó verificado.
+   */
+  recordPasswordChange(userId: string): Promise<boolean>;
+  // I5: cuenta de la sesión guardada (ver StoredAccount)
+  storedAccount(): Promise<StoredAccount>;
+  /**
+   * I5: retira el registro de la cuenta cuando ya no protege nada (su sesión se cerró o no estaba).
+   * stillCurrent se evalúa en el mismo turno en que empieza el borrado: si un cambio más reciente de
+   * esa cuenta lo sustituyó, no se toca. Nunca lanza; si no se puede, el registro se queda.
+   */
+  clearPasswordChange(userId: string, stillCurrent: () => boolean): Promise<void>;
 }

@@ -9,6 +9,10 @@ export type AuthErrorCode =
   | 'WEAK_PASSWORD'
   | 'INVALID_EMAIL'
   | 'SIGNUP_DISABLED'
+  // Recuperación de contraseña: código incorrecto o caducado, o recuperación ya no válida
+  | 'OTP_INVALID_OR_EXPIRED'
+  // Recuperación de contraseña: la nueva contraseña es igual a la anterior (no se actualizó)
+  | 'SAME_PASSWORD'
   | 'NETWORK'
   // La operación superó el plazo máximo; su resultado puede llegar más tarde
   | 'TIMEOUT'

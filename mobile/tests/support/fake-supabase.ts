@@ -41,7 +41,41 @@ export function fakeSession(userId: string, expiresInSeconds = 3600) {
   };
 }
 
-export type Route = 'password' | 'refresh' | 'logout' | 'signup';
+export type Route = 'password' | 'refresh' | 'logout' | 'signup' | 'recover' | 'verify' | 'user';
+// Recuperación de contraseña: respuestas de /verify y de PUT /user
+export type VerifyMode = 'ok' | 'expired' | 'unverifiable';
+export type UpdateMode = 'ok' | 'weak' | 'same' | 'network' | 'server' | 'badJwt' | 'mismatch';
+
+// Petición registrada (recuperación y logout): cuerpo y cabecera Authorization, sin la clave pública
+export interface RecordedRequest {
+  readonly route: Route;
+  readonly body: Record<string, unknown> | null;
+  readonly authorization: string | null;
+}
+
+const headerOf = (init: RequestInit | undefined, name: string): string | null => {
+  const headers = init?.headers;
+  if (!headers) return null;
+  if (headers instanceof Headers) return headers.get(name);
+  if (Array.isArray(headers)) return headers.find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1] ?? null;
+  const entry = Object.entries(headers).find(([key]) => key.toLowerCase() === name.toLowerCase());
+  return entry ? String(entry[1]) : null;
+};
+
+// sub del JWT ficticio de fakeSession
+export const subjectOf = (authorization: string | null): string | null => {
+  const token = authorization?.replace(/^Bearer /, '');
+  const payload = token?.split('.')[1];
+  if (!payload) return null;
+  try {
+    return (JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as { sub?: string }).sub ?? null;
+  } catch {
+    return null;
+  }
+};
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 export type SignupMode = 'confirm' | 'session' | 'weakPassword' | 'userExists' | 'emailExists';
 
 /**
@@ -61,12 +95,21 @@ export function createFakeAuthServer() {
   let refreshExpiry: 'valid' | 'unverifiable' | number = 'valid';
   // Vencimiento de la sesión que devuelve el login con contraseña (null: el normal)
   let passwordExpiry: unknown = null;
+  // Recuperación de contraseña
+  const recorded: RecordedRequest[] = [];
+  let recoverFailure: number | 'network' | null = null;
+  let verifyMode: VerifyMode = 'ok';
+  let verifyExpiresIn = 3600;
+  let updateMode: UpdateMode = 'ok';
 
   const routeOf = (url: string): Route | null => {
     if (url.includes('grant_type=password')) return 'password';
     if (url.includes('grant_type=refresh_token')) return 'refresh';
     if (url.includes('/logout')) return 'logout';
     if (url.includes('/signup')) return 'signup';
+    if (url.includes('/recover')) return 'recover';
+    if (url.includes('/verify')) return 'verify';
+    if (/\/auth\/v1\/user(\?|$)/.test(url)) return 'user';
     return null;
   };
 
@@ -77,6 +120,47 @@ export function createFakeAuthServer() {
     calls.push(route);
     const gate = held.get(route)?.shift();
     if (gate) await gate.promise;
+
+    if (route === 'recover' || route === 'verify' || route === 'user' || route === 'logout') {
+      const raw = init?.body ? String(init.body) : null;
+      recorded.push({
+        route,
+        body: raw ? (JSON.parse(raw) as Record<string, unknown>) : null,
+        authorization: headerOf(init, 'Authorization'),
+      });
+    }
+
+    if (route === 'recover') {
+      if (recoverFailure === 'network') throw new TypeError('Failed to fetch');
+      if (typeof recoverFailure === 'number') {
+        return json(recoverFailure, { code: recoverFailure, error_code: 'over_email_send_rate_limit', msg: 'fallo simulado' });
+      }
+      // GoTrue responde igual exista o no la cuenta
+      return json(200, {});
+    }
+    if (route === 'verify') {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { email?: string };
+      if (verifyMode === 'expired') {
+        return json(403, { code: 403, error_code: 'otp_expired', msg: 'Token has expired or is invalid' });
+      }
+      const recoveryUser = String(body.email).split('@')[0];
+      const session = fakeSession(recoveryUser, verifyExpiresIn);
+      return json(200, verifyMode === 'unverifiable' ? { ...session, expires_at: 'pronto' } : session);
+    }
+    if (route === 'user') {
+      const subject = subjectOf(headerOf(init, 'Authorization'));
+      if (updateMode === 'network') throw new TypeError('Failed to fetch');
+      if (updateMode === 'server') return json(500, { code: 500, error_code: 'unexpected_failure', msg: 'fallo simulado' });
+      if (updateMode === 'weak') {
+        return json(422, { code: 422, error_code: 'weak_password', msg: 'Password is too weak', weak_password: { reasons: ['length'] } });
+      }
+      if (updateMode === 'same') {
+        return json(422, { code: 422, error_code: 'same_password', msg: 'New password should be different from the old password.' });
+      }
+      if (updateMode === 'badJwt') return json(403, { code: 403, error_code: 'bad_jwt', msg: 'invalid JWT' });
+      const id = updateMode === 'mismatch' ? 'otro' : subject;
+      return json(200, { id, aud: 'authenticated', role: 'authenticated', email: `${String(id)}@prueba.test`, app_metadata: {}, user_metadata: {} });
+    }
 
     if (route === 'logout') {
       if (logoutFailure === 'network') throw new TypeError('Failed to fetch');
@@ -137,6 +221,18 @@ export function createFakeAuthServer() {
   return {
     fetch: fetchImpl,
     calls,
+    // Peticiones de recuperación y logout (cuerpo y Authorization)
+    recorded,
+    failRecover(failure: number | 'network' | null) {
+      recoverFailure = failure;
+    },
+    setVerifyMode(mode: VerifyMode, expiresInSeconds = 3600) {
+      verifyMode = mode;
+      verifyExpiresIn = expiresInSeconds;
+    },
+    setUpdateMode(mode: UpdateMode) {
+      updateMode = mode;
+    },
     failLogout(failure: number | 'network' | null) {
       logoutFailure = failure;
     },

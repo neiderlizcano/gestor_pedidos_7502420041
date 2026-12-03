@@ -4,7 +4,7 @@ import {
   type AuthSession, type RemoteSignOut, type SessionState, type SignOutResult, type SignUpResult,
 } from '../../domain/model/AuthSession';
 import type { AuthGateway, CurrentSessionOptions } from '../../domain/ports/out/AuthGateway';
-import type { BarrierState, SessionBarrier } from '../../domain/ports/out/SessionBarrier';
+import type { BarrierState, SessionBarrier, StoredAccount } from '../../domain/ports/out/SessionBarrier';
 import type { AuthUseCases, SessionStateListener } from '../ports/in/auth-use-cases';
 
 const storageError = () => new AuthError('STORAGE', 'No se pudo confirmar el almacenamiento de la sesión.');
@@ -12,6 +12,7 @@ const timeoutError = () => new AuthError('TIMEOUT', 'La operación de autenticac
 const cancelledError = () => new AuthError('TIMEOUT', 'La operación venció en espera y no se ejecutó.');
 const notSentError = () => new AuthError('TIMEOUT', 'La operación venció antes de llamar al proveedor y no se envió.');
 const unverifiableError = () => new AuthError('SESSION_EXPIRED', 'La sesión no tiene un vencimiento válido.');
+const passwordChangedError = () => new AuthError('SESSION_EXPIRED', 'La contraseña de la cuenta cambió: hay que iniciar sesión de nuevo.');
 const unconfirmedError = () =>
   new AuthError('STORAGE', 'No se pudo confirmar a tiempo el estado de autorización guardado.');
 
@@ -86,6 +87,19 @@ class ProcessSessionBarrier implements SessionBarrier {
   async hasStoredSession(): Promise<boolean> {
     return (await this.readStored().catch(() => undefined)) !== null;
   }
+  // Sin persistencia: I5 solo se aplica en memoria (operaciones y publicación)
+  async recordPasswordChange(): Promise<boolean> {
+    return false;
+  }
+  async clearPasswordChange(): Promise<void> {}
+  async storedAccount(): Promise<StoredAccount> {
+    try {
+      const stored = (await this.readStored()) as { user?: { id?: string } } | null;
+      return stored ? { kind: 'present', userId: stored.user?.id ?? null } : { kind: 'absent' };
+    } catch {
+      return { kind: 'unreadable' };
+    }
+  }
 }
 
 /**
@@ -125,6 +139,8 @@ class Operation {
     readonly kind: OperationKind,
     // Vencimiento absoluto (reloj del dispositivo), fijado al pedir la operación; null sin plazo
     readonly deadlineAt: number | null,
+    // Orden de petición (creciente): distingue lo pedido antes y después de un cambio de contraseña
+    readonly seq: number,
   ) {}
 }
 
@@ -176,6 +192,20 @@ class Operation {
  *   TOKEN_REFRESHED nunca inicia otra renovación. La renovación forzada de una sesión sin
  *   vencimiento comprobable es, como mucho, una por operación no originada por un aviso.
  * - Cierre de sesión: 'signingOut' desde que se pide; nada vuelve a mostrar contenido privado.
+ * - I5 cambio de contraseña confirmado (closeSessionsOf). Invariante: desde que la app sabe que
+ *   la contraseña de la cuenta U cambió, ninguna sesión de U obtenida por una operación pedida
+ *   antes llega a ser visible, confirmada ni restaurable; solo una operación posterior puede volver
+ *   a hacer efectiva una sesión de U. Se aplica en los tres puntos donde una sesión se hace efectiva:
+ *   - restaurar: registro persistente de U, escrito en el acto (SessionBarrier.recordPasswordChange);
+ *     una sesión de U no se restaura mientras exista;
+ *   - confirmar: el login (commit) y la retirada de la marca de recuperación (clearRecovery)
+ *     consultan, dentro de la sección exclusiva y justo antes de su escritura, si la operación es
+ *     anterior al cambio; si lo es, no confirman;
+ *   - mostrar: publish nunca muestra 'signedIn' de U a una operación anterior (SESSION_EXPIRED).
+ *   La sesión guardada de U se cierra con las garantías de I2 solo si se identifica como de U (visible
+ *   o leída en la cola); una lectura fallida no se trata como ausencia ni como otra cuenta: no se
+ *   borra nada y el registro impide restaurarla. Las demás cuentas y las operaciones posteriores no
+ *   cambian.
  */
 export class AuthApplicationService implements AuthUseCases {
   private current: SessionState = { status: 'initializing' };
@@ -196,6 +226,10 @@ export class AuthApplicationService implements AuthUseCases {
   private readonly recoveryWriteTimeoutMs: number;
   private readonly schedule: (task: () => void, delayMs: number) => () => void;
   private readonly barrier: SessionBarrier;
+  // Número de la última operación pedida
+  private sequence = 0;
+  // I5: por cuenta, la primera operación posterior al último cambio de contraseña confirmado
+  private readonly passwordChangedFrom = new Map<string, number>();
 
   constructor(
     private readonly gateway: AuthGateway,
@@ -266,10 +300,71 @@ export class AuthApplicationService implements AuthUseCases {
     return this.enqueue(() => this.runSignOut(fenced), { op, onFinish: finish });
   }
 
+  /**
+   * I5. En el acto, antes de cualquier espera: todo lo pedido hasta ahora queda como anterior al
+   * cambio (en memoria) y empieza la escritura del registro persistente de la cuenta. Después:
+   * - si la sesión visible es de esa cuenta, signOut (marca persistente inmediata, I2);
+   * - si no, un cierre condicional en la cola, detrás de lo pendiente, que identifica lo guardado.
+   * La identidad solo sale de la sesión visible o de lo guardado, nunca de una sesión anterior.
+   */
+  async closeSessionsOf(userId: string): Promise<void> {
+    const from = this.sequence + 1;
+    this.passwordChangedFrom.set(userId, from);
+    const recorded = this.barrier.recordPasswordChange(userId).catch(() => false);
+    const state = this.current;
+    let closed: Promise<boolean>;
+    if (state.status === 'signedIn' && state.session.user.id === userId) {
+      closed = this.signOut().then(() => true, () => false);
+    } else {
+      // Sin plazo: siempre llega a ejecutarse, aunque la cola vaya lenta
+      const op = new Operation('automatic', null, ++this.sequence);
+      closed = this.enqueue((running) => this.closeIfStoredIs(running, userId), { op }).catch(() => false);
+    }
+    const [, done] = await Promise.all([recorded, closed]);
+    // Todo lo anterior al cambio ya terminó (iba antes en la cola) y no queda sesión de esa cuenta:
+    // el registro ya no protege nada. Si un cambio más reciente lo sustituyó, se conserva
+    if (done) await this.barrier.clearPasswordChange(userId, () => this.passwordChangedFrom.get(userId) === from);
+  }
+
   subscribe(listener: SessionStateListener): () => void {
     this.listeners.add(listener);
     listener(this.current);
     return () => this.listeners.delete(listener);
+  }
+
+  // I5: operación pedida antes del último cambio de contraseña confirmado de esa cuenta
+  private beforePasswordChange(op: Operation | null, userId: string): boolean {
+    const from = this.passwordChangedFrom.get(userId);
+    return op !== null && from !== undefined && op.seq < from;
+  }
+
+  /**
+   * I5: cierre condicional (en la cola, tras todo lo pedido antes del cambio). Solo cierra una
+   * sesión guardada identificada como de esa cuenta. Sin sesión, de otra cuenta, sin identificar o
+   * ilegible: no toca nada (el registro persistente impide restaurar una sesión de esa cuenta).
+   */
+  // Resuelve true si no queda sesión de esa cuenta (cerrada, ausente o de otra cuenta)
+  private async closeIfStoredIs(op: Operation, userId: string): Promise<boolean> {
+    const account = await this.barrier.storedAccount().catch(() => ({ kind: 'unreadable' as const }));
+    if (account.kind === 'unreadable') return false;
+    if (account.kind === 'absent' || (account.userId !== null && account.userId !== userId)) return true;
+    // Sin identificar (valor que el SDK tampoco puede usar): no se toca
+    if (account.userId === null) return false;
+    this.signOuts.add(op);
+    this.apply({ status: 'signingOut' });
+    const fenced = this.barrier.fenceForSignOut().catch(() => false);
+    try {
+      await this.runSignOut(fenced);
+      return true;
+    } catch {
+      // runSignOut ya publicó el estado (unavailable) y la marca mantiene el bloqueo
+      return false;
+    } finally {
+      this.signOuts.delete(op);
+      if (this.signOuts.size === 0 && this.current.status === 'signingOut') {
+        this.apply({ status: 'unavailable', reason: 'STORAGE' });
+      }
+    }
   }
 
   private revalidateWith(op: Operation): Promise<SessionState> {
@@ -319,12 +414,19 @@ export class AuthApplicationService implements AuthUseCases {
       if (this.isAbandoned(op)) return await this.rejectProvisional(stored, timeoutError());
       op.status = 'committing';
       try {
-        await this.barrier.commit();
+        // I5: la barrera pregunta, justo antes de cada escritura que confirma, si la operación es
+        // anterior a un cambio de contraseña de la cuenta de la sesión
+        await this.barrier.commit((account) => !this.beforePasswordChange(op, account ?? stored.user.id));
       } catch {
         op.status = 'running';
-        return await this.rejectProvisional(stored, storageError());
+        const error = this.beforePasswordChange(op, stored.user.id) ? passwordChangedError() : storageError();
+        return await this.rejectProvisional(stored, error);
       }
       op.status = 'running';
+      // I5 también puede llegar mientras el almacenamiento completa la escritura final.
+      if (this.beforePasswordChange(op, stored.user.id)) {
+        return await this.rejectProvisional(stored, passwordChangedError());
+      }
       op.committed = true;
       return stored;
     } finally {
@@ -477,7 +579,7 @@ export class AuthApplicationService implements AuthUseCases {
       if (stored) return this.publish({ status: 'unavailable', reason: 'STORAGE' });
       this.pendingInvalidation = false;
     }
-    if (op.authorizationPending) await this.confirmAuthorization(op);
+    if (op.authorizationPending) await this.confirmAuthorization(op, stored?.user.id ?? null);
     return this.publish(this.toState(stored));
   }
 
@@ -529,9 +631,15 @@ export class AuthApplicationService implements AuthUseCases {
    * - no empezó por el plazo: TIMEOUT y la marca se conserva;
    * - fallo o sin confirmar en recoveryWriteTimeoutMs: STORAGE y sin acceso en este proceso.
    */
-  private async confirmAuthorization(op: Operation): Promise<void> {
+  private async confirmAuthorization(op: Operation, account: string | null = null): Promise<void> {
     let started = false;
+    let passwordChanged = false;
     const begin = () => {
+      // I5: operación anterior a un cambio de contraseña de esa cuenta: la marca se conserva
+      if (account !== null && this.beforePasswordChange(op, account)) {
+        passwordChanged = true;
+        return false;
+      }
       if (op.confirmationAbandoned || this.isAbandoned(op)) return false;
       op.status = 'committing';
       started = true;
@@ -543,6 +651,8 @@ export class AuthApplicationService implements AuthUseCases {
     );
     const outcome = await this.boundedByConfirmation(clearing);
     if (op.status === 'committing') op.status = 'running';
+    // I5: sin confirmar y sin acceso (publish lo decide); la marca mantiene la sesión sin restaurar
+    if (passwordChanged) return;
     if (outcome === 'confirmed') {
       op.authorizationPending = false;
       op.committed = true;
@@ -597,7 +707,7 @@ export class AuthApplicationService implements AuthUseCases {
     const next = this.toState(stored);
     // Sin sesión vigente no hay acceso que confirmar; la marca no cambia nada
     if (next.status !== 'signedIn') return this.publish(next);
-    await this.confirmAuthorization(op);
+    await this.confirmAuthorization(op, next.session.user.id);
     return this.publish(next);
   }
 
@@ -640,7 +750,7 @@ export class AuthApplicationService implements AuthUseCases {
   // --- Cola y plazos
 
   private createOperation(kind: OperationKind): Operation {
-    return new Operation(kind, this.operationTimeoutMs > 0 ? this.now() + this.operationTimeoutMs : null);
+    return new Operation(kind, this.operationTimeoutMs > 0 ? this.now() + this.operationTimeoutMs : null, ++this.sequence);
   }
 
   private isExpired(op: Operation): boolean {
@@ -791,8 +901,13 @@ export class AuthApplicationService implements AuthUseCases {
    * - tras un TIMEOUT, solo una operación explícita puede volver a concederlo;
    * - durante un cierre de sesión solo ese cierre fija el estado.
    */
-  private publish(next: SessionState): SessionState {
+  private publish(requested: SessionState): SessionState {
     const op = this.running;
+    // I5: una operación anterior al cambio de contraseña de esa cuenta nunca la muestra
+    const next: SessionState =
+      requested.status === 'signedIn' && this.beforePasswordChange(op, requested.session.user.id)
+        ? { status: 'unavailable', reason: 'SESSION_EXPIRED' }
+        : requested;
     const grantsAccess = next.status === 'signedIn' || next.status === 'refreshing';
     if (grantsAccess && op && !op.committed && this.isAbandoned(op)) return this.current;
     if (grantsAccess && this.awaitingRecovery && op?.kind !== 'explicit') return this.current;
