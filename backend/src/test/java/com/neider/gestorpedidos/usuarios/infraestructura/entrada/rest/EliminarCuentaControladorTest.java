@@ -48,6 +48,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.TransactionSystemException;
 
 /** Cadena ES256 real, JWKS efimero local, caso/configuracion reales y salida simulada. */
@@ -166,6 +167,68 @@ class EliminarCuentaControladorTest {
         mvc.perform(autenticada().contentType(MediaType.APPLICATION_FORM_URLENCODED))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(cuentas);
+    }
+
+    // Android (HttpURLConnection/CapacitorHttp) envia Content-Type con Content-Length: 0 en todo DELETE.
+    @ParameterizedTest
+    @ValueSource(strings = {MediaType.APPLICATION_FORM_URLENCODED_VALUE, MediaType.APPLICATION_JSON_VALUE,
+            MediaType.TEXT_PLAIN_VALUE})
+    void aceptaContentTypeConLongitudCeroDeclarada(String tipo) throws Exception {
+        mvc.perform(autenticada().contentType(tipo).with(longitudCero()))
+                .andExpect(status().isNoContent()).andExpect(content().string(""));
+        verify(cuentas).eliminar(A);
+        verifyNoMoreInteractions(cuentas);
+    }
+
+    @Test
+    void aceptaLongitudCeroSinContentType() throws Exception {
+        mvc.perform(autenticada().with(longitudCero())).andExpect(status().isNoContent());
+        verify(cuentas).eliminar(A);
+        verifyNoMoreInteractions(cuentas);
+    }
+
+    @Test
+    void longitudCeroNoAdmiteParametrosDeConsulta() throws Exception {
+        mvc.perform(autenticada().contentType(MediaType.APPLICATION_FORM_URLENCODED).queryParam("id", B.toString())
+                .with(longitudCero())).andExpect(status().isBadRequest());
+        verifyNoInteractions(cuentas);
+    }
+
+    @Test
+    void longitudCeroNoAdmiteParametrosDeFormulario() throws Exception {
+        mvc.perform(autenticada().contentType(MediaType.APPLICATION_FORM_URLENCODED).param("id", B.toString())
+                .with(longitudCero())).andExpect(status().isBadRequest());
+        verifyNoInteractions(cuentas);
+    }
+
+    @Test
+    void longitudCeroNoAdmiteTransferEncoding() throws Exception {
+        mvc.perform(autenticada().contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .header("Transfer-Encoding", "chunked").with(longitudCero())).andExpect(status().isBadRequest());
+        verifyNoInteractions(cuentas);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ausente", "invalido"})
+    void longitudCeroNoEvitaLaAutenticacion(String caso) throws Exception {
+        var solicitud = delete(RUTA).contentType(MediaType.APPLICATION_FORM_URLENCODED).with(longitudCero());
+        if (caso.equals("invalido")) solicitud.header("Authorization", "Bearer " + token(claims(A), clave()));
+        mvc.perform(solicitud).andExpect(status().isUnauthorized());
+        verifyNoInteractions(cuentas);
+    }
+
+    @Test
+    void contentTypeSinLongitudDeclaradaSigueRechazado() throws Exception {
+        // MockHttpServletRequest sin contenido informa longitud -1, igual que HTTP/2 sin content-length
+        mvc.perform(autenticada().contentType(MediaType.APPLICATION_JSON)).andExpect(status().isBadRequest());
+        verifyNoInteractions(cuentas);
+    }
+
+    private static RequestPostProcessor longitudCero() {
+        return solicitud -> {
+            solicitud.setContent(new byte[0]);
+            return solicitud;
+        };
     }
 
     @Test

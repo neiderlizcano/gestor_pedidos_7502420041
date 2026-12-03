@@ -26,8 +26,14 @@ public class EliminarCuentaControlador {
             throws IOException, ServletRequestBindingException {
         // No hay representacion de entrada: rechazar Content-Type tambien cubre
         // formularios consumidos por filtros, sin longitud ni Transfer-Encoding (HTTP/2).
+        // Excepcion: HttpURLConnection de Android (usado por CapacitorHttp) anade
+        // Content-Type a todo DELETE aunque no tenga cuerpo. Solo se tolera con
+        // Content-Length: 0 declarado, que prueba la ausencia de cuerpo; con longitud
+        // desconocida (-1) se sigue rechazando.
+        boolean sinCuerpoDeclarado = solicitud.getContentLengthLong() == 0;
         if (solicitud.getQueryString() != null || solicitud.getContentLengthLong() > 0
-                || solicitud.getContentType() != null || solicitud.getHeader("Transfer-Encoding") != null
+                || (solicitud.getContentType() != null && !sinCuerpoDeclarado)
+                || solicitud.getHeader("Transfer-Encoding") != null
                 || !solicitud.getParameterMap().isEmpty()
                 || solicitud.getInputStream().read() != -1) {
             throw new ServletRequestBindingException("La eliminacion no admite cuerpo ni parametros.");
