@@ -17,6 +17,11 @@ export const ORDERS_PATH = '/pedidos';
 export const NEW_ORDER_PATH = '/pedidos/nuevo';
 export const orderDetailPath = (id: number): string => `${ORDERS_PATH}/${id}`;
 export const orderEditPath = (id: number): string => `${ORDERS_PATH}/${id}/editar`;
+export const REPORTS_PATH = '/reportes';
+export const REPORT_STATE_DATES_PATH = '/reportes/pedidos/estado-fechas';
+export const REPORT_LOCATION_PATH = '/reportes/pedidos/ubicacion';
+export const REPORT_PROFILE_NAME_PATH = '/reportes/perfil/nombre';
+export const REPORT_PROFILE_EMAIL_PATH = '/reportes/perfil/correo';
 
 // Identificador de pedido de una ruta (/pedidos/:id); null si no es un entero positivo
 export function parseOrderId(raw: unknown): number | null {

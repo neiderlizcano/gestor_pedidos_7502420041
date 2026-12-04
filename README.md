@@ -119,7 +119,7 @@ Los archivos publicables se entregan mediante operaciones Git revisadas. No se i
 
 ## Unidad 4 — Cliente Ionic Vue (`mobile/`)
 
-Cliente multiplataforma con inicio de sesión, registro, recuperación de contraseña por código OTP y navegación autenticada sobre Supabase Auth, y una pantalla pública de diagnóstico que comprueba `GET /actuator/health` del backend en Render. Incluye el CRUD del perfil propio (C4-04A) y de los pedidos propios (C4-05); los reportes se incorporarán en un corte posterior. El proyecto nativo de Capacitor está en `mobile/android/` y es independiente del proyecto Kotlin de Unidad 3 en `android/`.
+Cliente multiplataforma con inicio de sesión, registro, recuperación de contraseña por código OTP y navegación autenticada sobre Supabase Auth, y una pantalla pública de diagnóstico que comprueba `GET /actuator/health` del backend en Render. Incluye el CRUD del perfil propio (C4-04A), el CRUD de pedidos propios (C4-05) y cuatro reportes sobre los datos de la cuenta (C4-06). El proyecto nativo de Capacitor está en `mobile/android/` y es independiente del proyecto Kotlin de Unidad 3 en `android/`.
 
 ### Arquitectura
 
@@ -443,7 +443,7 @@ Reutiliza el contrato de Supabase Auth de la Unidad 3 (`android/`): `POST /auth/
 
 ### Pedidos: CRUD de pedidos propios (C4-05)
 
-- **Alcance:** cada usuario lista, crea, consulta, edita y elimina solo sus propios pedidos. El propietario lo fija la API a partir del JWT y la RLS aísla por `usuario_id = auth.uid()`. No requiere perfil. Los cuatro reportes no forman parte de este corte.
+- **Alcance:** cada usuario lista, crea, consulta, edita y elimina solo sus propios pedidos. El propietario lo fija la API a partir del JWT y la RLS aísla por `usuario_id = auth.uid()`. No requiere perfil. Los reportes se describen en [C4-06](#reportes-de-la-cuenta-c4-06).
 - **Contratos usados** (sin cambios en el backend; ninguna petición lleva id de usuario ni propietario):
 
   | Operación | Petición | Respuesta |
@@ -471,12 +471,32 @@ Reutiliza el contrato de Supabase Auth de la Unidad 3 (`android/`): `POST /auth/
   - `OrderService.spec.ts`: casos de uso, validación previa, ids, sesión y 401;
   - `order-view-models.spec.ts`: lista, detalle y formulario, estados de carga y error, resultado incierto y salida de la vista.
 
+### Reportes de la cuenta (C4-06)
+
+Desde **Reportes** (`/reportes`), la app consulta los mismos cuatro endpoints GET que Unidad 3. La API obtiene el propietario del JWT. Las consultas de pedidos filtran por ese propietario y se ejecutan con RLS. Las de perfil buscan solo en el perfil propio y devuelven cero o un resultado.
+
+| Reporte | Ruta GET bajo `/api/v1/reportes` | Filtros |
+| --- | --- | --- |
+| Pedidos por estado y fechas | `/pedidos/estado-fechas` | Estado exacto y límites inclusivos `desde` y `hasta`, todos opcionales. La fecha base puede ser la del pedido, envío o entrega. |
+| Pedidos por ubicación | `/pedidos/ubicacion` | `pais`, `departamento` y `ciudad`, con al menos uno. Los filtros se combinan por coincidencia exacta. |
+| Perfil por nombre o username | `/usuarios/nombre-username` | `campo` (`nombre` o `username`), `termino` (hasta 200 caracteres) y `coincidencia` (`exacta` o `prefijo`). |
+| Perfil por correo | `/usuarios/correo` | `correo` (hasta 254 caracteres), coincidencia exacta con el correo guardado en el perfil. |
+
+El reporte por ubicación ocupa en C4-06 el lugar previsto inicialmente para el reporte por valor y fechas. El contrato existente no ofrece un endpoint específico ni un filtro por importe. En ambos reportes de pedidos, el valor se muestra en los resultados y se usa para calcular los indicadores y la distribución de los pedidos cargados.
+
+- **Filtros:** estado, ubicación y búsqueda de perfil respetan mayúsculas y acentos. Las ubicaciones disponibles se obtienen de los pedidos propios. Sin perfil propio o sin coincidencia, los reportes de perfil devuelven un resultado vacío.
+- **Paginación:** la app solicita 50 pedidos por página desde `pagina=0`, ordenados por id ascendente. **Cargar más resultados** mantiene el filtro, añade la siguiente página cuando `haySiguiente` es verdadero y conserva lo ya cargado si falla. Los indicadores se calculan solo con las filas cargadas. La API no devuelve totales ni comparte una instantánea entre páginas, por lo que insertar o borrar pedidos entre consultas puede desplazar resultados.
+- **Verificación:** las pruebas de contrato y del modelo de vista cubren las páginas sucesivas, el descarte de duplicados, los indicadores parciales y el fallo al cargar más. La consulta de solo lectura en Android del 4 de diciembre de 2026 devolvió el perfil de la cuenta activa al buscar su username por coincidencia exacta. La paginación de varias páginas en Android con datos reales sigue pendiente.
+- **Capturas anonimizadas:** [Inicio de reportes](screenshots/c4-06/01-reportes.png), [estado y fechas](screenshots/c4-06/02-estado-fechas.png), [ubicación](screenshots/c4-06/03-ubicacion.png), [nombre o username, estado sin coincidencia](screenshots/c4-06/04-nombre-username.png) y [correo, estado con coincidencia](screenshots/c4-06/05-correo.png).
+
+Contratos: [pedidos](backend/API_REPORTES_PEDIDOS.md), [perfil](backend/API_REPORTES_USUARIOS.md) y [Unidad 3](android/README.md#reportes-parametrizados).
+
 ### Ejecución, pruebas y compilación
 
 | Comando | Resultado |
 | --- | --- |
 | `npm run dev` | Servidor de desarrollo en `http://localhost:5174` con proxy hacia el backend |
-| `npm test` | Pruebas (Vitest) de configuración, salud, autenticación, registro, recuperación de contraseña, adaptador Supabase, almacenamiento, formularios, guardas y transiciones de navegación. Incluye pruebas con el SDK real contra un servidor de Auth simulado y dos contextos en hilos separados |
+| `npm test` | Pruebas (Vitest) de configuración, salud, autenticación, registro, recuperación de contraseña, perfil, pedidos, reportes, almacenamiento, formularios y navegación. Incluye pruebas con el SDK real contra un servidor de Auth simulado y dos contextos en hilos separados |
 | `npm run typecheck` | Verificación de tipos con `vue-tsc` |
 | `npm run build` | Verificación de tipos y compilación web en `mobile/dist/` |
 | `npm run preview` | Sirve `dist/` en `http://localhost:4174` con el mismo proxy |

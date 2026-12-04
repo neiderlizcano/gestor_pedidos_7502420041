@@ -6,9 +6,9 @@ import {
 } from '@ionic/vue';
 import {
   alertCircleOutline, idCardOutline, informationCircleOutline, logOutOutline, personCircleOutline, pulseOutline,
-  receiptOutline,
+  receiptOutline, statsChartOutline,
 } from 'ionicons/icons';
-import { ORDERS_PATH, PROFILE_PATH } from '../auth/navigation';
+import { ORDERS_PATH, PROFILE_PATH, REPORTS_PATH } from '../auth/navigation';
 import { useSignOut } from '../auth/forms';
 import { useSessionAccess } from '../auth/session-state';
 import { useAuth } from '../context';
@@ -70,6 +70,10 @@ const email = computed(() =>
           <IonItem :router-link="ORDERS_PATH" detail>
             <IonIcon slot="start" :icon="receiptOutline" aria-hidden="true" />
             <IonLabel>Mis pedidos</IonLabel>
+          </IonItem>
+          <IonItem :router-link="REPORTS_PATH" detail>
+            <IonIcon slot="start" :icon="statsChartOutline" aria-hidden="true" />
+            <IonLabel>Reportes</IonLabel>
           </IonItem>
           <IonItem :router-link="PROFILE_PATH" detail>
             <IonIcon slot="start" :icon="idCardOutline" aria-hidden="true" />

@@ -5,15 +5,20 @@ import '@ionic/vue/css/normalize.css';
 import '@ionic/vue/css/structure.css';
 import '@ionic/vue/css/typography.css';
 import '@ionic/vue/css/padding.css';
+// Paleta oscura de Ionic por clase: inactiva hasta añadir .ion-palette-dark (propuesta C4-06)
+import '@ionic/vue/css/palettes/dark.class.css';
 import App from './presentation/App.vue';
 import { createAppRouter } from './presentation/router';
-import { AUTH_USE_CASES, ORDER_USE_CASES, PASSWORD_RECOVERY_USE_CASES, PROFILE_USE_CASES, USE_CASES } from './presentation/context';
+import { AUTH_USE_CASES, ORDER_USE_CASES, PASSWORD_RECOVERY_USE_CASES, PROFILE_USE_CASES, REPORT_USE_CASES, USE_CASES } from './presentation/context';
 import { useCases } from './bootstrap/container';
 import { authUseCases, passwordRecoveryUseCases } from './bootstrap/auth-container';
 import { profileUseCases } from './bootstrap/profile-container';
 import { orderUseCases } from './bootstrap/order-container';
+import { reportUseCases } from './bootstrap/report-container';
 import { isAuthError } from './domain/exceptions/AuthError';
 import './presentation/theme/variables.css';
+// Sistema visual C4-06 (solo variables --gp-* y clases .gp-*)
+import './presentation/design/tokens.css';
 
 const router = createAppRouter(authUseCases);
 const app = createApp(App)
@@ -22,6 +27,7 @@ const app = createApp(App)
   .provide(PASSWORD_RECOVERY_USE_CASES, passwordRecoveryUseCases)
   .provide(PROFILE_USE_CASES, profileUseCases)
   .provide(ORDER_USE_CASES, orderUseCases)
+  .provide(REPORT_USE_CASES, reportUseCases)
   .use(IonicVue, { mode: 'md' })
   .use(router);
 
