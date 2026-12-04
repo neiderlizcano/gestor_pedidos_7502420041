@@ -1,4 +1,4 @@
-/* Paleta de la app. Los textos superan 4.5:1 sobre el fondo claro (WCAG AA) */
+/* Aplica los tokens compartidos a Ionic y a las pantallas existentes. */
 :root {
   --ion-color-primary: #1f4e79;
   --ion-color-primary-rgb: 31, 78, 121;
@@ -7,37 +7,124 @@
   --ion-color-primary-shade: #1b456a;
   --ion-color-primary-tint: #356087;
 
-  --ion-color-secondary: #f39c12;
-  --ion-color-secondary-rgb: 243, 156, 18;
-  --ion-color-secondary-contrast: #000000;
-  --ion-color-secondary-contrast-rgb: 0, 0, 0;
-  --ion-color-secondary-shade: #d68910;
-  --ion-color-secondary-tint: #f4a62a;
+  --ion-color-secondary: #0f6e6e;
+  --ion-color-secondary-rgb: 15, 110, 110;
+  --ion-color-secondary-contrast: #ffffff;
+  --ion-color-secondary-contrast-rgb: 255, 255, 255;
+  --ion-color-secondary-shade: #0b5858;
+  --ion-color-secondary-tint: #277d7d;
 
   --ion-font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --ion-background-color: #f5f7fa;
-  --ion-text-color: #1a1d21;
+  --ion-padding: var(--gp-space-4);
+}
 
-  /* Texto de estado: más oscuro que los colores Ionic por defecto */
-  --app-text: #1a1d21;
-  --app-text-muted: #4a5260;
-  --app-success-text: #1b6e2f;
-  --app-warning-text: #8a4b00;
-  --app-danger-text: #b3261e;
+/* También prevalece sobre la paleta oscura de plataforma de Ionic. */
+html:root,
+html.ion-palette-dark:root {
+  --ion-background-color: var(--gp-canvas);
+  --ion-text-color: var(--gp-text);
+  --ion-item-background: var(--gp-surface);
+  --ion-card-background: var(--gp-surface);
+  --ion-border-color: var(--gp-line);
+
+  --app-text: var(--gp-text);
+  --app-text-muted: var(--gp-text-muted);
+  --app-success-text: var(--gp-success);
+  --app-warning-text: var(--gp-warning);
+  --app-danger-text: var(--gp-danger);
+}
+
+html:root {
+  --ion-background-color-rgb: 245, 247, 250;
+  --ion-text-color-rgb: 15, 39, 64;
+  color-scheme: light;
+}
+
+html.ion-palette-dark:root {
+  --ion-background-color-rgb: 11, 22, 34;
+  --ion-text-color-rgb: 230, 237, 245;
+  --ion-color-primary: #8bb8e8;
+  --ion-color-primary-rgb: 139, 184, 232;
+  --ion-color-primary-contrast: #0f2740;
+  --ion-color-primary-contrast-rgb: 15, 39, 64;
+  --ion-color-primary-shade: #7aa2cc;
+  --ion-color-primary-tint: #a2c6ed;
+  --ion-color-secondary: #5cc4b8;
+  --ion-color-secondary-rgb: 92, 196, 184;
+  --ion-color-secondary-contrast: #062321;
+  --ion-color-secondary-contrast-rgb: 6, 35, 33;
+  --ion-color-secondary-shade: #51aca2;
+  --ion-color-secondary-tint: #7fd6cb;
+  color-scheme: dark;
+}
+
+ion-toolbar {
+  --min-height: 56px;
+  --border-width: 0;
+}
+
+ion-toolbar.ion-color-primary {
+  --ion-color-primary: var(--gp-toolbar);
+  --ion-color-primary-contrast: var(--gp-on-toolbar);
+}
+
+/* Conserva el fondo del tema bajo los iconos de estado de Android en el área segura. */
+ion-router-outlet ion-header > ion-toolbar.ion-color-primary:first-of-type::part(background) {
+  background: linear-gradient(
+    var(--gp-canvas) var(--ion-safe-area-top, 0px),
+    var(--gp-toolbar) var(--ion-safe-area-top, 0px)
+  );
+}
+
+ion-title { font-size: var(--gp-text-l); font-weight: 650; }
+
+ion-button {
+  --border-radius: var(--gp-radius-s);
+  font-size: var(--gp-text-s);
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+ion-content ion-button:not([size='small']) { min-height: 44px; }
+
+ion-card {
+  border-radius: var(--gp-radius-m);
+  box-shadow: var(--gp-shadow);
+}
+
+ion-card-title { font-size: var(--gp-text-l); font-weight: 650; }
+
+ion-card-content { font-size: var(--gp-text-s); }
+
+ion-spinner { color: var(--gp-brand); }
+ion-button ion-spinner { color: inherit; }
+
+:where(a, button):focus-visible,
+ion-button::part(native):focus-visible,
+ion-item::part(native):focus-visible {
+  outline: 2px solid var(--gp-accent);
+  outline-offset: 2px;
+}
+
+ion-toolbar ion-button::part(native):focus-visible { outline-color: var(--gp-on-toolbar); }
+
+@media (prefers-reduced-motion: reduce) {
+  ion-ripple-effect { display: none; }
 }
 
 /* Pantallas de acceso: columna centrada que se adapta de móvil a escritorio */
 .auth-shell {
   max-width: 440px;
   margin: 0 auto;
-  padding: 24px 0 32px;
+  padding: var(--gp-space-5) 0 var(--gp-space-6);
 }
 
 .auth-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
+  gap: var(--gp-space-3);
+  margin-bottom: var(--gp-space-5);
 }
 
 .auth-brand img {
@@ -47,7 +134,7 @@
 
 .auth-brand h1 {
   margin: 0;
-  font-size: 1.5rem;
+  font-size: var(--gp-text-xl);
   font-weight: 700;
   color: var(--app-text);
 }
@@ -59,29 +146,29 @@
 
 .auth-card {
   margin: 0;
-  border-radius: 12px;
+  border-radius: var(--gp-radius-m);
 }
 
 .auth-card form {
   display: grid;
-  gap: 16px;
+  gap: var(--gp-space-4);
 }
 
 .auth-links {
   display: grid;
-  gap: 4px;
-  margin-top: 16px;
+  gap: var(--gp-space-1);
+  margin-top: var(--gp-space-4);
   text-align: center;
 }
 
 /* Avisos dentro del contenido: error, advertencia e información */
 .app-banner {
   display: flex;
-  gap: 10px;
+  gap: var(--gp-space-3);
   align-items: flex-start;
   padding: 12px 14px;
-  margin: 0 0 16px;
-  border-radius: 10px;
+  margin: 0 0 var(--gp-space-4);
+  border-radius: var(--gp-radius-s);
   border-left: 4px solid currentColor;
   line-height: 1.4;
 }
@@ -98,17 +185,17 @@
 
 .app-banner--error {
   color: var(--app-danger-text);
-  background: #fdecea;
+  background: var(--gp-danger-soft);
 }
 
 .app-banner--warning {
   color: var(--app-warning-text);
-  background: #fff4e5;
+  background: var(--gp-warning-soft);
 }
 
 .app-banner--info {
-  color: var(--ion-color-primary);
-  background: #e8f0f8;
+  color: var(--gp-brand);
+  background: var(--gp-brand-soft);
 }
 
 /* Oculto a la vista, pero disponible para lectores de pantalla */

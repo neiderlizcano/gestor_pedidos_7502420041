@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue';
+import { computed, onScopeDispose, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   IonAlert, IonBackButton, IonButton, IonButtons, IonCard, IonCardContent, IonCardHeader, IonCardSubtitle, IonCardTitle,
@@ -7,9 +7,9 @@ import {
   IonSpinner, IonTitle, IonToolbar, onIonViewDidLeave, onIonViewWillEnter, type RefresherCustomEvent,
 } from '@ionic/vue';
 import {
-  alertCircleOutline, checkmarkCircleOutline, createOutline, personAddOutline, refreshOutline, trashOutline,
+  alertCircleOutline, checkmarkCircleOutline, contrastOutline, createOutline, personAddOutline, refreshOutline, trashOutline,
 } from 'ionicons/icons';
-import { HOME_PATH, LOGIN_PATH } from '../auth/navigation';
+import { APPEARANCE_PATH, HOME_PATH, LOGIN_PATH } from '../auth/navigation';
 import { setNotice } from '../auth/notices';
 import { useSessionAccess } from '../auth/session-state';
 import { useAuth, useProfile } from '../context';
@@ -18,13 +18,16 @@ import { useProfileViewModel } from '../profile/profile-view-model';
 
 const router = useRouter();
 // Sin sesión vigente no se muestra ni se pide nada privado
-const { usable, signingOut } = useSessionAccess(useAuth());
+const auth = useAuth();
+const { usable, signingOut } = useSessionAccess(auth);
 const {
   status, profile, editing, creating, username, nombre, visibleErrors, busy, errorMessage, successMessage, uncertain,
   canWrite, confirmingDelete, load, startEdit, cancelEdit, touch, save, requestDelete, cancelDelete, confirmDelete, reset,
 } = useProfileViewModel(useProfile());
 
 let active = false;
+let disposed = false;
+onScopeDispose(() => { disposed = true; });
 onIonViewWillEnter(() => {
   active = true;
   if (usable.value) void load();
@@ -62,8 +65,10 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
 async function deleteAccount(): Promise<void> {
   const result = await confirmDelete();
   if (!result) return;
+  // El cierre puede desmontar la página antes de que llegue la confirmación. La guarda ya navega.
+  if (disposed && auth.state.status !== 'signedOut' && auth.state.status !== 'unavailable') return;
   setNotice(result.localSessionClosed ? ACCOUNT_DELETED_NOTICE : ACCOUNT_DELETED_LOCAL_SESSION_FAILED_NOTICE);
-  await router.replace(LOGIN_PATH);
+  if (!disposed) await router.replace(LOGIN_PATH);
 }
 
 const deleteButtons = [
@@ -229,6 +234,13 @@ const deleteButtons = [
             </IonCardContent>
           </IonCard>
         </template>
+
+        <IonCard v-if="!editing" class="profile-card">
+          <IonItem :router-link="APPEARANCE_PATH" lines="none" detail>
+            <IonIcon slot="start" :icon="contrastOutline" aria-hidden="true" />
+            <IonLabel>Apariencia</IonLabel>
+          </IonItem>
+        </IonCard>
       </main>
 
       <IonAlert

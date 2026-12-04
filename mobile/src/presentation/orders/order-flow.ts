@@ -1,4 +1,4 @@
-import { ref, type Ref } from 'vue';
+import { getCurrentScope, onScopeDispose, ref, type Ref } from 'vue';
 
 export type FlowResult<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
@@ -33,6 +33,9 @@ export function useOperationFlow<Op extends string>(): OperationFlow<Op> {
     flow += 1;
     busy.value = null;
   }
+
+  // Un cambio de cuenta puede destruir el outlet sin una transición entre páginas.
+  if (getCurrentScope()) onScopeDispose(restart);
 
   return { busy, run, restart };
 }

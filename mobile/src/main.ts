@@ -1,3 +1,4 @@
+import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { createApp } from 'vue';
 import { IonicVue } from '@ionic/vue';
 import '@ionic/vue/css/core.css';
@@ -5,7 +6,6 @@ import '@ionic/vue/css/normalize.css';
 import '@ionic/vue/css/structure.css';
 import '@ionic/vue/css/typography.css';
 import '@ionic/vue/css/padding.css';
-// Paleta oscura de Ionic por clase: inactiva hasta añadir .ion-palette-dark (propuesta C4-06)
 import '@ionic/vue/css/palettes/dark.class.css';
 import App from './presentation/App.vue';
 import { createAppRouter } from './presentation/router';
@@ -16,12 +16,18 @@ import { profileUseCases } from './bootstrap/profile-container';
 import { orderUseCases } from './bootstrap/order-container';
 import { reportUseCases } from './bootstrap/report-container';
 import { isAuthError } from './domain/exceptions/AuthError';
-import './presentation/theme/variables.css';
-// Sistema visual C4-06 (solo variables --gp-* y clases .gp-*)
+import { APPEARANCE, createAppearance } from './presentation/theme/appearance';
 import './presentation/design/tokens.css';
+import './presentation/theme/variables.css';
 
+const appearance = createAppearance(window, document.documentElement, (dark) => {
+  if (Capacitor.isNativePlatform()) {
+    void SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => undefined);
+  }
+});
 const router = createAppRouter(authUseCases);
 const app = createApp(App)
+  .provide(APPEARANCE, appearance)
   .provide(USE_CASES, useCases)
   .provide(AUTH_USE_CASES, authUseCases)
   .provide(PASSWORD_RECOVERY_USE_CASES, passwordRecoveryUseCases)
@@ -30,6 +36,7 @@ const app = createApp(App)
   .provide(REPORT_USE_CASES, reportUseCases)
   .use(IonicVue, { mode: 'md' })
   .use(router);
+app.onUnmount(appearance.dispose);
 
 // Recupera la sesión guardada; las guardas esperan a que termine. Solo se registra el código
 void authUseCases.initialize().catch((error: unknown) => {

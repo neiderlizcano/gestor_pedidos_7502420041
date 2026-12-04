@@ -13,6 +13,7 @@ export const LOGIN_PATH = '/login';
 export const REGISTER_PATH = '/registro';
 export const RECOVER_PATH = '/recuperar';
 export const PROFILE_PATH = '/perfil';
+export const APPEARANCE_PATH = '/perfil/apariencia';
 export const ORDERS_PATH = '/pedidos';
 export const NEW_ORDER_PATH = '/pedidos/nuevo';
 export const orderDetailPath = (id: number): string => `${ORDERS_PATH}/${id}`;
