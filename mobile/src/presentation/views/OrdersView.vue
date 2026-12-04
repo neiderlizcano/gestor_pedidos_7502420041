@@ -53,7 +53,7 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
         <IonButtons slot="start">
           <IonBackButton :default-href="HOME_PATH" text="Volver" aria-label="Volver" />
         </IonButtons>
-        <IonTitle>Mis pedidos</IonTitle>
+        <IonTitle size="small">Mis pedidos</IonTitle>
         <IonButtons slot="end">
           <IonButton :disabled="!usable || busy !== null" aria-label="Actualizar pedidos" @click="load">
             <IonIcon slot="icon-only" :icon="refreshOutline" aria-hidden="true" />
@@ -66,12 +66,12 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
         <IonRefresherContent />
       </IonRefresher>
 
-      <main v-if="!usable" class="orders verifying" aria-busy="true">
+      <main v-if="!usable" class="gp-layout verifying" aria-busy="true">
         <IonSpinner name="crescent" aria-hidden="true" />
         <p role="status" aria-live="polite">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
       </main>
 
-      <main v-else class="orders" :aria-busy="busy !== null">
+      <main v-else class="gp-layout gp-layout--wide orders" :aria-busy="busy !== null">
         <p class="visually-hidden" role="status" aria-live="polite">{{ busy ? 'Cargando tus pedidos…' : '' }}</p>
 
         <div v-if="notice" class="app-banner app-banner--info" role="status">
@@ -112,7 +112,7 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
 
         <template v-else>
           <p class="count">{{ summary }}</p>
-          <ul class="list" aria-label="Pedidos">
+          <ul class="gp-grid list" aria-label="Pedidos">
             <li v-for="order in items" :key="order.id">
               <IonCard class="order-card" button :router-link="orderDetailPath(order.id)">
                 <IonCardContent>
@@ -144,8 +144,6 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
 
 <style scoped>
 .orders {
-  max-width: 720px;
-  margin: 0 auto;
   padding-bottom: 80px;
 }
 .verifying {
@@ -181,8 +179,7 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
   font-size: 0.875rem;
 }
 .list {
-  display: grid;
-  gap: 12px;
+  --gp-cell-min: 17rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -191,6 +188,7 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
   margin: 0;
   border-radius: 12px;
 }
+.list ion-card { height: 100%; }
 .row {
   display: flex;
   flex-wrap: wrap;

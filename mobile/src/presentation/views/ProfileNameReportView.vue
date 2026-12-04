@@ -53,7 +53,7 @@ onIonViewDidLeave(() => {
         <IonButtons slot="start">
           <IonBackButton :default-href="REPORTS_PATH" text="Volver" aria-label="Volver" />
         </IonButtons>
-        <IonTitle>Nombre o usuario</IonTitle>
+        <IonTitle size="small">Nombre o usuario</IonTitle>
       </IonToolbar>
     </IonHeader>
     <IonContent class="ion-padding report-page">
@@ -62,7 +62,7 @@ onIonViewDidLeave(() => {
         <p role="status" aria-live="polite">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
       </main>
 
-      <main v-else class="gp-page">
+      <main v-else class="gp-page gp-layout--compact">
         <form class="gp-panel filters" novalidate aria-label="Filtros del reporte" @submit.prevent="consult">
           <p class="lead">Este reporte solo compara con tu propio perfil.</p>
           <div class="field">

@@ -58,7 +58,7 @@ watch(step, async (current) => {
         <IonButtons slot="start">
           <IonBackButton default-href="/login" text="Volver" aria-label="Volver" />
         </IonButtons>
-        <IonTitle>Recuperar contraseña</IonTitle>
+        <IonTitle size="small">Recuperar contraseña</IonTitle>
       </IonToolbar>
     </IonHeader>
     <IonContent class="ion-padding">

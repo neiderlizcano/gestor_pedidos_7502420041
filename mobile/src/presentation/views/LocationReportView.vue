@@ -88,7 +88,7 @@ watch(usable, (now) => {
         <IonButtons slot="start">
           <IonBackButton :default-href="REPORTS_PATH" text="Volver" aria-label="Volver" />
         </IonButtons>
-        <IonTitle>Ubicación</IonTitle>
+        <IonTitle size="small">Ubicación</IonTitle>
       </IonToolbar>
     </IonHeader>
     <IonContent class="ion-padding report-page">
@@ -97,7 +97,7 @@ watch(usable, (now) => {
         <p role="status" aria-live="polite">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
       </main>
 
-      <main v-else class="gp-page">
+      <main v-else class="gp-page gp-layout--wide">
         <SkeletonRows v-if="options.status.value === 'loading'" :rows="1" label="Cargando las ubicaciones de tus pedidos…" />
 
         <div v-else-if="options.status.value === 'error'" class="app-banner app-banner--error" role="alert">
@@ -121,18 +121,20 @@ watch(usable, (now) => {
         <template v-else>
           <form class="gp-panel filters" novalidate aria-label="Filtros del reporte" @submit.prevent="consult">
             <p class="lead">Elige al menos un nivel. Los valores salen de tus pedidos y se comparan exactamente.</p>
-            <IonSelect v-model="pais" label="País" label-placement="stacked" fill="outline" interface="action-sheet" cancel-text="Cancelar" :disabled="busy !== null">
-              <IonSelectOption :value="ANY">Cualquier país</IonSelectOption>
-              <IonSelectOption v-for="option in options.countries.value" :key="option" :value="option">{{ option }}</IonSelectOption>
-            </IonSelect>
-            <IonSelect v-model="departamento" label="Departamento" label-placement="stacked" fill="outline" interface="action-sheet" cancel-text="Cancelar" :disabled="busy !== null">
-              <IonSelectOption :value="ANY">Cualquier departamento</IonSelectOption>
-              <IonSelectOption v-for="option in departmentOptions" :key="option" :value="option">{{ option }}</IonSelectOption>
-            </IonSelect>
-            <IonSelect v-model="ciudad" label="Ciudad" label-placement="stacked" fill="outline" interface="action-sheet" cancel-text="Cancelar" :disabled="busy !== null">
-              <IonSelectOption :value="ANY">Cualquier ciudad</IonSelectOption>
-              <IonSelectOption v-for="option in cityOptions" :key="option" :value="option">{{ option }}</IonSelectOption>
-            </IonSelect>
+            <div class="gp-grid location-fields">
+              <IonSelect v-model="pais" label="País" label-placement="stacked" fill="outline" interface="action-sheet" cancel-text="Cancelar" :disabled="busy !== null">
+                <IonSelectOption :value="ANY">Cualquier país</IonSelectOption>
+                <IonSelectOption v-for="option in options.countries.value" :key="option" :value="option">{{ option }}</IonSelectOption>
+              </IonSelect>
+              <IonSelect v-model="departamento" label="Departamento" label-placement="stacked" fill="outline" interface="action-sheet" cancel-text="Cancelar" :disabled="busy !== null">
+                <IonSelectOption :value="ANY">Cualquier departamento</IonSelectOption>
+                <IonSelectOption v-for="option in departmentOptions" :key="option" :value="option">{{ option }}</IonSelectOption>
+              </IonSelect>
+              <IonSelect v-model="ciudad" label="Ciudad" label-placement="stacked" fill="outline" interface="action-sheet" cancel-text="Cancelar" :disabled="busy !== null">
+                <IonSelectOption :value="ANY">Cualquier ciudad</IonSelectOption>
+                <IonSelectOption v-for="option in cityOptions" :key="option" :value="option">{{ option }}</IonSelectOption>
+              </IonSelect>
+            </div>
             <p v-if="filterError" class="filter-error" role="alert">{{ filterError }}</p>
             <IonButton type="submit" expand="block" class="consult" :disabled="busy !== null">
               <IonSpinner v-if="busy === 'search'" slot="start" name="crescent" aria-hidden="true" />
@@ -182,6 +184,7 @@ watch(usable, (now) => {
   display: grid;
   gap: var(--gp-space-4);
 }
+.location-fields { --gp-cell-min: 13rem; }
 .lead {
   margin: 0;
   color: var(--gp-text-muted);

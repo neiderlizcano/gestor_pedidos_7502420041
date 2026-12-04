@@ -23,11 +23,11 @@ const options = [
         <IonButtons slot="start">
           <IonBackButton :default-href="PROFILE_PATH" text="Volver" aria-label="Volver" />
         </IonButtons>
-        <IonTitle>Apariencia</IonTitle>
+        <IonTitle size="small">Apariencia</IonTitle>
       </IonToolbar>
     </IonHeader>
     <IonContent class="ion-padding">
-      <main class="gp-page appearance-page">
+      <main class="gp-page gp-layout--compact">
         <fieldset class="theme-options">
           <legend class="gp-section-title">Tema</legend>
           <label v-for="option in options" :key="option.value" class="theme-option">
@@ -56,7 +56,6 @@ const options = [
 </template>
 
 <style scoped>
-.appearance-page { max-width: 560px; }
 .theme-options { display: grid; gap: var(--gp-space-2); min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 legend { padding: 0; }
 .theme-option { cursor: pointer; }

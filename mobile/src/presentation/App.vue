@@ -38,20 +38,39 @@ onUnmounted(followSessionChanges(useRouter(), auth));
 
 <template>
   <IonApp>
-    <div class="app-viewport" :class="{ 'with-navigation': activeDestination }">
-      <IonRouterOutlet v-if="mountOutlet" :key="viewEpoch" />
-      <div v-else class="session-status" role="status">
-        <IonSpinner name="crescent" aria-hidden="true" />
-        {{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}
+    <div class="app-layout" :class="{ 'with-navigation': activeDestination }">
+      <BottomNavigation v-if="activeDestination" :active="activeDestination" />
+      <div class="app-viewport">
+        <IonRouterOutlet v-if="mountOutlet" :key="viewEpoch" />
+        <div v-else class="session-status" role="status">
+          <IonSpinner name="crescent" aria-hidden="true" />
+          {{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}
+        </div>
       </div>
     </div>
-    <BottomNavigation v-if="activeDestination" :active="activeDestination" />
   </IonApp>
 </template>
 
 <style scoped>
-.app-viewport { position: relative; flex: 1; min-height: 0; }
-.with-navigation { --gp-content-safe-bottom: 0px; }
+.app-layout {
+  display: grid;
+  grid-template: 'content' minmax(0, 1fr) / minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+}
+.app-viewport { grid-area: content; position: relative; min-width: 0; min-height: 0; }
+.with-navigation {
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: 'content' 'navigation';
+  --gp-content-safe-bottom: 0px;
+}
+.with-navigation > nav { grid-area: navigation; }
+@media (min-width: 64rem) {
+  .with-navigation {
+    grid-template: 'navigation content' minmax(0, 1fr) / clamp(11rem, 17vw, 15.5rem) minmax(0, 1fr);
+    --gp-content-safe-bottom: var(--ion-safe-area-bottom, 0px);
+  }
+}
 .session-status {
   display: grid;
   place-content: center;

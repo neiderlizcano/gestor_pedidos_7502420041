@@ -74,7 +74,7 @@ const deleteButtons = [
         <IonButtons slot="start">
           <IonBackButton :default-href="ORDERS_PATH" text="Volver" aria-label="Volver" />
         </IonButtons>
-        <IonTitle>{{ title }}</IonTitle>
+        <IonTitle size="small">{{ title }}</IonTitle>
         <IonButtons slot="end">
           <IonButton :disabled="!usable || busy !== null || id === null" aria-label="Actualizar pedido" @click="load()">
             <IonIcon slot="icon-only" :icon="refreshOutline" aria-hidden="true" />
@@ -87,12 +87,12 @@ const deleteButtons = [
         <IonRefresherContent />
       </IonRefresher>
 
-      <main v-if="!usable" class="order verifying" aria-busy="true">
+      <main v-if="!usable" class="gp-layout verifying" aria-busy="true">
         <IonSpinner name="crescent" aria-hidden="true" />
         <p role="status" aria-live="polite">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
       </main>
 
-      <main v-else class="order" :aria-busy="busy !== null">
+      <main v-else class="gp-layout gp-layout--wide" :aria-busy="busy !== null">
         <p class="visually-hidden" role="status" aria-live="polite">{{ busyLabel }}</p>
 
         <div v-if="notice" class="app-banner app-banner--info" role="status">
@@ -139,49 +139,57 @@ const deleteButtons = [
               </div>
             </IonCardHeader>
             <IonCardContent>
-              <h3 class="section">Fechas</h3>
-              <IonList lines="full" class="data">
-                <IonItem>
-                  <IonLabel><p>Fecha del pedido</p><h2>{{ formatDate(order.fecha) }}</h2></IonLabel>
-                </IonItem>
-                <IonItem>
-                  <IonLabel><p>Fecha de envío</p><h2>{{ formatDate(order.fechaEnvio) }}</h2></IonLabel>
-                </IonItem>
-                <IonItem>
-                  <IonLabel><p>Fecha de entrega</p><h2>{{ formatDate(order.fechaEntrega) }}</h2></IonLabel>
-                </IonItem>
-              </IonList>
+              <div class="gp-grid detail-sections">
+                <section>
+                  <h3 class="section">Fechas</h3>
+                  <IonList lines="full" class="data">
+                    <IonItem>
+                      <IonLabel><p>Fecha del pedido</p><h2>{{ formatDate(order.fecha) }}</h2></IonLabel>
+                    </IonItem>
+                    <IonItem>
+                      <IonLabel><p>Fecha de envío</p><h2>{{ formatDate(order.fechaEnvio) }}</h2></IonLabel>
+                    </IonItem>
+                    <IonItem>
+                      <IonLabel><p>Fecha de entrega</p><h2>{{ formatDate(order.fechaEntrega) }}</h2></IonLabel>
+                    </IonItem>
+                  </IonList>
+                </section>
 
-              <h3 class="section">Comercial</h3>
-              <IonList lines="full" class="data">
-                <IonItem>
-                  <IonLabel><p>Proveedor</p><h2>{{ order.proveedor }}</h2></IonLabel>
-                </IonItem>
-                <IonItem>
-                  <IonLabel><p>Valor</p><h2>{{ formatMoney(order.valor) }}</h2></IonLabel>
-                </IonItem>
-                <IonItem>
-                  <IonLabel><p>Propina</p><h2>{{ formatMoney(order.propina) }}</h2></IonLabel>
-                </IonItem>
-              </IonList>
+                <section>
+                  <h3 class="section">Comercial</h3>
+                  <IonList lines="full" class="data">
+                    <IonItem>
+                      <IonLabel><p>Proveedor</p><h2>{{ order.proveedor }}</h2></IonLabel>
+                    </IonItem>
+                    <IonItem>
+                      <IonLabel><p>Valor</p><h2>{{ formatMoney(order.valor) }}</h2></IonLabel>
+                    </IonItem>
+                    <IonItem>
+                      <IonLabel><p>Propina</p><h2>{{ formatMoney(order.propina) }}</h2></IonLabel>
+                    </IonItem>
+                  </IonList>
+                </section>
 
-              <h3 class="section">Entrega</h3>
-              <IonList lines="full" class="data">
-                <IonItem>
-                  <IonLabel><p>País</p><h2>{{ order.pais }}</h2></IonLabel>
-                </IonItem>
-                <IonItem>
-                  <IonLabel><p>Departamento</p><h2>{{ order.departamento }}</h2></IonLabel>
-                </IonItem>
-                <IonItem>
-                  <IonLabel><p>Ciudad</p><h2>{{ order.ciudad }}</h2></IonLabel>
-                </IonItem>
-                <IonItem>
-                  <IonLabel><p>Nomenclatura de vivienda</p><h2>{{ order.nomenclaturaVivienda }}</h2></IonLabel>
-                </IonItem>
-              </IonList>
+                <section>
+                  <h3 class="section">Entrega</h3>
+                  <IonList lines="full" class="data">
+                    <IonItem>
+                      <IonLabel><p>País</p><h2>{{ order.pais }}</h2></IonLabel>
+                    </IonItem>
+                    <IonItem>
+                      <IonLabel><p>Departamento</p><h2>{{ order.departamento }}</h2></IonLabel>
+                    </IonItem>
+                    <IonItem>
+                      <IonLabel><p>Ciudad</p><h2>{{ order.ciudad }}</h2></IonLabel>
+                    </IonItem>
+                    <IonItem>
+                      <IonLabel><p>Nomenclatura de vivienda</p><h2>{{ order.nomenclaturaVivienda }}</h2></IonLabel>
+                    </IonItem>
+                  </IonList>
+                </section>
+              </div>
 
-              <div class="actions">
+              <div class="gp-grid actions">
                 <IonButton expand="block" :router-link="orderEditPath(order.id)" :disabled="!canDelete">
                   <IonIcon slot="start" :icon="createOutline" aria-hidden="true" />
                   Editar pedido
@@ -209,10 +217,8 @@ const deleteButtons = [
 </template>
 
 <style scoped>
-.order {
-  max-width: 720px;
-  margin: 0 auto;
-}
+.detail-sections { --gp-cell-min: 15rem; }
+.detail-sections ion-label { white-space: normal; }
 .verifying {
   display: grid;
   justify-items: center;

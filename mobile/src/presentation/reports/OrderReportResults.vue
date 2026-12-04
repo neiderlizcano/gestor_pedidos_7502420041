@@ -135,14 +135,9 @@ const shownLabel = computed(() =>
 }
 .metrics {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.75rem), 1fr));
   gap: var(--gp-space-2);
   margin-bottom: var(--gp-space-4);
-}
-@media (min-width: 640px) {
-  .metrics {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
 }
 .breakdown {
   margin-bottom: var(--gp-space-4);
@@ -164,7 +159,8 @@ const shownLabel = computed(() =>
 }
 .metric-switch {
   width: auto;
-  min-width: 180px;
+  min-width: min(100%, 11.25rem);
+  max-width: 100%;
 }
 .hint {
   margin: var(--gp-space-2) var(--gp-space-1) 0;
@@ -174,6 +170,7 @@ const shownLabel = computed(() =>
 .selection {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--gp-space-2);
   margin-bottom: var(--gp-space-3);
   padding: var(--gp-space-1) var(--gp-space-1) var(--gp-space-1) var(--gp-space-3);
@@ -187,6 +184,7 @@ const shownLabel = computed(() =>
 }
 .list {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   gap: var(--gp-space-3);
   margin: 0;
   padding: 0;

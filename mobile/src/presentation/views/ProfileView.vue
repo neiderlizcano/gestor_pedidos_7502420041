@@ -84,7 +84,7 @@ const deleteButtons = [
         <IonButtons slot="start">
           <IonBackButton :default-href="HOME_PATH" text="Volver" aria-label="Volver" />
         </IonButtons>
-        <IonTitle>Mi perfil</IonTitle>
+        <IonTitle size="small">Mi perfil</IonTitle>
         <IonButtons slot="end">
           <IonButton :disabled="!usable || busy !== null" aria-label="Actualizar perfil" @click="load">
             <IonIcon slot="icon-only" :icon="refreshOutline" aria-hidden="true" />
@@ -97,12 +97,12 @@ const deleteButtons = [
         <IonRefresherContent />
       </IonRefresher>
 
-      <main v-if="!usable" class="profile verifying" aria-busy="true">
+      <main v-if="!usable" class="gp-layout verifying" aria-busy="true">
         <IonSpinner name="crescent" aria-hidden="true" />
         <p role="status" aria-live="polite">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
       </main>
 
-      <main v-else class="profile" :aria-busy="busy !== null">
+      <main v-else class="gp-layout" :aria-busy="busy !== null">
         <p class="visually-hidden" role="status" aria-live="polite">{{ busyLabel }}</p>
 
         <div v-if="successMessage" class="app-banner app-banner--info" role="status">
@@ -166,7 +166,7 @@ const deleteButtons = [
                   @ion-blur="touch('nombre')"
                 />
                 <p class="hint">El correo y el identificador de la cuenta no se pueden modificar.</p>
-                <div class="actions">
+                <div class="gp-grid actions">
                   <IonButton type="submit" expand="block" :disabled="!canWrite">
                     <IonSpinner v-if="busy === 'create' || busy === 'update'" slot="start" name="crescent" aria-hidden="true" />
                     {{ busy === 'create' ? 'Creando…' : busy === 'update' ? 'Guardando…' : creating ? 'Crear perfil' : 'Guardar cambios' }}
@@ -255,10 +255,6 @@ const deleteButtons = [
 </template>
 
 <style scoped>
-.profile {
-  max-width: 720px;
-  margin: 0 auto;
-}
 .verifying {
   display: grid;
   justify-items: center;
@@ -284,14 +280,14 @@ const deleteButtons = [
 .data h2 {
   overflow-wrap: anywhere;
 }
+.data ion-label { white-space: normal; }
 .hint {
   margin: 0;
   color: var(--app-text-muted);
   font-size: 0.875rem;
 }
 .actions {
-  display: grid;
-  gap: 4px;
+  --gp-grid-gap: var(--gp-space-2);
 }
 .danger-zone p {
   margin-top: 0;

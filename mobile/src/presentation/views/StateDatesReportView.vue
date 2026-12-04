@@ -92,7 +92,7 @@ watch(usable, (now) => {
         <IonButtons slot="start">
           <IonBackButton :default-href="REPORTS_PATH" text="Volver" aria-label="Volver" />
         </IonButtons>
-        <IonTitle>Estado y fechas</IonTitle>
+        <IonTitle size="small">Estado y fechas</IonTitle>
       </IonToolbar>
     </IonHeader>
     <IonContent class="ion-padding report-page">
@@ -101,7 +101,7 @@ watch(usable, (now) => {
         <p role="status" aria-live="polite">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
       </main>
 
-      <main v-else class="gp-page">
+      <main v-else class="gp-page gp-layout--wide">
         <form class="gp-panel filters" novalidate aria-label="Filtros del reporte" @submit.prevent="consult">
           <IonSelect
             v-model="estado"
@@ -138,7 +138,7 @@ watch(usable, (now) => {
             </IonChip>
           </div>
 
-          <div class="dates">
+          <div class="gp-grid dates">
             <DateField v-model="desde" label="Desde" :max="hasta" clearable placeholder="Sin límite" :disabled="busy !== null" />
             <DateField v-model="hasta" label="Hasta" :min="desde" clearable placeholder="Sin límite" :disabled="busy !== null" />
           </div>
@@ -214,9 +214,8 @@ watch(usable, (now) => {
   --color: var(--gp-on-accent);
 }
 .dates {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--gp-space-3);
+  --gp-cell-min: 12rem;
+  --gp-grid-gap: var(--gp-space-3);
 }
 .filter-error {
   margin: 0;

@@ -1,0 +1,58 @@
+:root {
+  --gp-gutter: clamp(1rem, 3vw, 2.5rem);
+  --gp-compact: 36rem;
+  --gp-reading: 50rem;
+  --gp-wide: 74rem;
+}
+
+ion-content.ion-padding {
+  --padding-start: max(var(--gp-gutter), var(--ion-safe-area-left, 0px));
+  --padding-end: max(var(--gp-gutter), var(--ion-safe-area-right, 0px));
+  --padding-top: clamp(1rem, 2vw, 1.75rem);
+  --padding-bottom: calc(var(--gp-gutter) + var(--gp-content-safe-bottom, var(--ion-safe-area-bottom, 0px)));
+}
+
+.gp-layout {
+  max-inline-size: var(--gp-layout-width, var(--gp-reading));
+  min-inline-size: 0;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.gp-layout--wide { --gp-layout-width: var(--gp-wide); }
+.gp-layout--compact { --gp-layout-width: var(--gp-compact); }
+
+.gp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--gp-cell-min, 16rem)), 1fr));
+  gap: var(--gp-grid-gap, var(--gp-space-4));
+}
+
+.gp-grid > *, .gp-layout :where(ion-input, ion-select, ion-card, fieldset) { min-inline-size: 0; }
+
+/* Las etiquetas y acciones pueden crecer con el tamaño de texto del dispositivo. */
+.gp-layout ion-button::part(native), .auth-shell ion-button::part(native) { white-space: normal; }
+.auth-shell ion-label { min-inline-size: 0; }
+
+/* El tamaño compacto de Ionic permite que el título se parta en su Shadow DOM. */
+ion-toolbar ion-title[size='small'] {
+  min-inline-size: 0;
+  height: auto;
+  padding: var(--gp-space-2) clamp(.5rem, 2vw, 1.25rem);
+  font-size: var(--gp-text-l);
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+ion-back-button { --min-height: 44px; text-transform: none; }
+ion-back-button::part(native):focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+
+@media (max-width: 27rem) {
+  ion-toolbar ion-back-button { --padding-start: .5rem; --padding-end: .5rem; }
+  ion-toolbar ion-back-button::part(text) { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { scroll-behavior: auto; }
+}

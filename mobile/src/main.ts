@@ -19,6 +19,7 @@ import { isAuthError } from './domain/exceptions/AuthError';
 import { APPEARANCE, createAppearance } from './presentation/theme/appearance';
 import './presentation/design/tokens.css';
 import './presentation/theme/variables.css';
+import './presentation/theme/responsive.css';
 
 const appearance = createAppearance(window, document.documentElement, (dark) => {
   if (Capacitor.isNativePlatform()) {
@@ -34,7 +35,7 @@ const app = createApp(App)
   .provide(PROFILE_USE_CASES, profileUseCases)
   .provide(ORDER_USE_CASES, orderUseCases)
   .provide(REPORT_USE_CASES, reportUseCases)
-  .use(IonicVue, { mode: 'md' })
+  .use(IonicVue, { mode: 'md', animated: !window.matchMedia('(prefers-reduced-motion: reduce)').matches })
   .use(router);
 app.onUnmount(appearance.dispose);
 

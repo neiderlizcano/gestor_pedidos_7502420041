@@ -40,7 +40,7 @@ watch(pendingEmail, async (value) => {
         <IonButtons slot="start">
           <IonBackButton default-href="/login" text="Volver" aria-label="Volver" />
         </IonButtons>
-        <IonTitle>Crear cuenta</IonTitle>
+        <IonTitle size="small">Crear cuenta</IonTitle>
       </IonToolbar>
     </IonHeader>
     <IonContent class="ion-padding">

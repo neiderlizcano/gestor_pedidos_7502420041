@@ -47,7 +47,7 @@ onMounted(refresh);
         <IonButtons slot="start">
           <IonBackButton default-href="/inicio" text="Volver" aria-label="Volver" />
         </IonButtons>
-        <IonTitle>Diagnóstico</IonTitle>
+        <IonTitle size="small">Diagnóstico</IonTitle>
         <IonButtons slot="end">
           <IonButton router-link="/acerca" aria-label="Acerca de la aplicación">
             <IonIcon slot="icon-only" :icon="informationCircleOutline" aria-hidden="true" />
@@ -56,41 +56,43 @@ onMounted(refresh);
       </IonToolbar>
     </IonHeader>
     <IonContent class="ion-padding">
-      <h1 class="welcome">Estado del servidor</h1>
-      <p class="lead">Comprueba la conexión con el backend. Disponible sin iniciar sesión.</p>
+      <main class="gp-layout gp-layout--compact">
+        <h1 class="welcome">Estado del servidor</h1>
+        <p class="lead">Comprueba la conexión con el backend. Disponible sin iniciar sesión.</p>
 
-      <IonCard>
-        <IonCardHeader>
-          <IonCardSubtitle class="subtitle">Estado del servidor</IonCardSubtitle>
-          <IonCardTitle :class="['state', message ? `tone-${message.tone}` : '']">
-            <template v-if="loading">
-              <IonSpinner name="dots" aria-hidden="true" />
-              <span class="state-text">Comprobando…</span>
+        <IonCard>
+          <IonCardHeader>
+            <IonCardSubtitle class="subtitle">Estado del servidor</IonCardSubtitle>
+            <IonCardTitle :class="['state', message ? `tone-${message.tone}` : '']">
+              <template v-if="loading">
+                <IonSpinner name="dots" aria-hidden="true" />
+                <span class="state-text">Comprobando…</span>
+              </template>
+              <template v-else-if="message">
+                <IonIcon :icon="icons[message.tone]" aria-hidden="true" />
+                <span class="state-text">{{ message.title }}</span>
+              </template>
+              <span v-else class="state-text">Sin consultar</span>
+            </IonCardTitle>
+          </IonCardHeader>
+          <IonCardContent>
+            <template v-if="status && message && !loading">
+              <p class="detail">{{ message.detail }}</p>
+              <p class="meta">
+                <template v-if="status.latencyMs !== null">Respuesta en {{ status.latencyMs }} ms · </template>
+                Consultado a las {{ status.checkedAt.toLocaleTimeString('es-CO') }}
+              </p>
             </template>
-            <template v-else-if="message">
-              <IonIcon :icon="icons[message.tone]" aria-hidden="true" />
-              <span class="state-text">{{ message.title }}</span>
-            </template>
-            <span v-else class="state-text">Sin consultar</span>
-          </IonCardTitle>
-        </IonCardHeader>
-        <IonCardContent>
-          <template v-if="status && message && !loading">
-            <p class="detail">{{ message.detail }}</p>
-            <p class="meta">
-              <template v-if="status.latencyMs !== null">Respuesta en {{ status.latencyMs }} ms · </template>
-              Consultado a las {{ status.checkedAt.toLocaleTimeString('es-CO') }}
-            </p>
-          </template>
-          <IonButton expand="block" :disabled="loading" @click="refresh">
-            <IonIcon slot="start" :icon="refreshOutline" aria-hidden="true" />
-            Volver a comprobar
-          </IonButton>
-        </IonCardContent>
-      </IonCard>
+            <IonButton expand="block" :disabled="loading" @click="refresh">
+              <IonIcon slot="start" :icon="refreshOutline" aria-hidden="true" />
+              Volver a comprobar
+            </IonButton>
+          </IonCardContent>
+        </IonCard>
 
-      <!-- Región viva: anuncia el resultado sin mover el foco -->
-      <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{{ announcement }}</p>
+        <!-- Región viva: anuncia el resultado sin mover el foco -->
+        <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{{ announcement }}</p>
+      </main>
     </IonContent>
   </IonPage>
 </template>

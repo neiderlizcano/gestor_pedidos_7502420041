@@ -77,9 +77,10 @@
 
 /* Columna de contenido: cómoda en móvil, limitada en tableta; respeta el área segura inferior */
 .gp-page {
-  max-width: 760px;
+  max-inline-size: var(--gp-layout-width, var(--gp-reading));
+  min-inline-size: 0;
   margin: 0 auto;
-  padding-bottom: calc(var(--gp-content-safe-bottom, var(--ion-safe-area-bottom, 0px)) + var(--gp-space-6));
+  overflow-wrap: anywhere;
 }
 
 .gp-panel {

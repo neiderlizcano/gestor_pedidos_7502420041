@@ -128,8 +128,9 @@ function pick(value: string | string[] | null | undefined): void {
   font-size: var(--gp-text-xs);
 }
 .gp-date-modal {
-  --width: fit-content;
+  --width: min(100%, 22rem);
   --height: fit-content;
   --border-radius: var(--gp-radius-m);
 }
+.gp-date-modal ion-datetime { max-inline-size: 100%; }
 </style>

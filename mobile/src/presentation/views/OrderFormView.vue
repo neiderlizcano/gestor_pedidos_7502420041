@@ -137,16 +137,16 @@ const inputClass = (field: OrderField) => ({
             aria-label="Volver"
           />
         </IonButtons>
-        <IonTitle>{{ title }}</IonTitle>
+        <IonTitle size="small">{{ title }}</IonTitle>
       </IonToolbar>
     </IonHeader>
     <IonContent class="ion-padding">
-      <main v-if="!usable" class="order-form verifying" aria-busy="true">
+      <main v-if="!usable" class="gp-layout verifying" aria-busy="true">
         <IonSpinner name="crescent" aria-hidden="true" />
         <p role="status" aria-live="polite">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
       </main>
 
-      <main v-else class="order-form" :aria-busy="busy !== null">
+      <main v-else class="gp-layout" :aria-busy="busy !== null">
         <p class="visually-hidden" role="status" aria-live="polite">{{ busyLabel }}</p>
 
         <div v-if="errorMessage" :class="['app-banner', uncertain ? 'app-banner--warning' : 'app-banner--error']" role="alert">
@@ -189,7 +189,7 @@ const inputClass = (field: OrderField) => ({
             </IonButton>
           </div>
 
-          <fieldset>
+          <fieldset class="gp-grid form-fields">
             <legend>Fechas</legend>
             <div v-for="field in DATES" :key="field" class="date-field">
               <span :id="`label-${field}`" class="date-label">{{ FIELD_LABELS[field] }}</span>
@@ -209,7 +209,7 @@ const inputClass = (field: OrderField) => ({
             </div>
           </fieldset>
 
-          <fieldset>
+          <fieldset class="gp-grid form-fields">
             <legend>Datos comerciales</legend>
             <IonInput
               v-for="item in COMMERCIAL"
@@ -245,7 +245,7 @@ const inputClass = (field: OrderField) => ({
             <p v-if="visibleErrors.estado" class="field-error" role="alert">{{ visibleErrors.estado }}</p>
           </fieldset>
 
-          <fieldset>
+          <fieldset class="gp-grid form-fields">
             <legend>Dirección de entrega</legend>
             <IonInput
               v-for="item in ADDRESS"
@@ -293,10 +293,6 @@ const inputClass = (field: OrderField) => ({
 </template>
 
 <style scoped>
-.order-form {
-  max-width: 720px;
-  margin: 0 auto;
-}
 .verifying {
   display: grid;
   justify-items: center;
@@ -333,9 +329,8 @@ form {
   gap: 16px;
   padding-bottom: 24px;
 }
-fieldset {
-  display: grid;
-  gap: 16px;
+.form-fields {
+  --gp-cell-min: 14rem;
   margin: 0;
   padding: 0;
   border: 0;
@@ -346,9 +341,8 @@ legend {
   color: var(--app-text-muted);
   font-size: 0.875rem;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
+.form-fields > .field-error { grid-column: 1 / -1; }
 .date-field {
   display: grid;
   gap: 4px;
@@ -376,8 +370,9 @@ legend {
   gap: 8px;
 }
 .date-modal {
-  --width: fit-content;
+  --width: min(100%, 22rem);
   --height: fit-content;
   --border-radius: 12px;
 }
+.date-modal ion-datetime { max-inline-size: 100%; }
 </style>

@@ -115,9 +115,10 @@ ion-toolbar ion-button::part(native):focus-visible { outline-color: var(--gp-on-
 
 /* Pantallas de acceso: columna centrada que se adapta de móvil a escritorio */
 .auth-shell {
-  max-width: 440px;
+  max-width: min(100%, var(--gp-compact));
   margin: 0 auto;
-  padding: var(--gp-space-5) 0 var(--gp-space-6);
+  padding: clamp(.5rem, 3vh, 2rem) 0 var(--gp-space-3);
+  overflow-wrap: anywhere;
 }
 
 .auth-brand {
@@ -130,6 +131,7 @@ ion-toolbar ion-button::part(native):focus-visible { outline-color: var(--gp-on-
 .auth-brand img {
   width: 48px;
   height: 48px;
+  flex: none;
 }
 
 .auth-brand h1 {

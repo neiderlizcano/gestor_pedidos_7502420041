@@ -17,7 +17,7 @@ defineProps<{ fecha: string; fechaEnvio: string; fechaEntrega: string }>();
 .route {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
   padding: 0;
   list-style: none;
@@ -57,5 +57,6 @@ li {
 .date {
   color: var(--gp-text);
   font-size: var(--gp-text-s);
+  overflow-wrap: anywhere;
 }
 </style>

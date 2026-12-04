@@ -30,7 +30,7 @@ const PROFILE_REPORTS = [
         <IonButtons slot="start">
           <IonBackButton :default-href="HOME_PATH" text="Volver" aria-label="Volver" />
         </IonButtons>
-        <IonTitle>Reportes</IonTitle>
+        <IonTitle size="small">Reportes</IonTitle>
       </IonToolbar>
     </IonHeader>
     <IonContent class="ion-padding reports-hub">
@@ -39,37 +39,39 @@ const PROFILE_REPORTS = [
         <p role="status" aria-live="polite">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
       </main>
 
-      <main v-else class="gp-page">
+      <main v-else class="gp-page gp-layout--wide">
         <header class="intro">
           <h1>Consulta tus datos</h1>
           <p>Cada reporte usa solo la información de tu cuenta.</p>
         </header>
 
-        <section aria-labelledby="orders-reports">
-          <h2 id="orders-reports" class="gp-section-title">Pedidos</h2>
-          <ul class="entries">
-            <li v-for="report in ORDER_REPORTS" :key="report.path">
-              <button type="button" class="entry gp-focusable" @click="ionRouter.push(report.path)">
-                <span class="glyph" aria-hidden="true"><IonIcon :icon="report.icon" /></span>
-                <span class="copy"><strong>{{ report.title }}</strong><span>{{ report.text }}</span></span>
-                <IonIcon class="go" :icon="chevronForward" aria-hidden="true" />
-              </button>
-            </li>
-          </ul>
-        </section>
+        <div class="gp-grid report-groups">
+          <section aria-labelledby="orders-reports">
+            <h2 id="orders-reports" class="gp-section-title">Pedidos</h2>
+            <ul class="entries">
+              <li v-for="report in ORDER_REPORTS" :key="report.path">
+                <button type="button" class="entry gp-focusable" @click="ionRouter.push(report.path)">
+                  <span class="glyph" aria-hidden="true"><IonIcon :icon="report.icon" /></span>
+                  <span class="copy"><strong>{{ report.title }}</strong><span>{{ report.text }}</span></span>
+                  <IonIcon class="go" :icon="chevronForward" aria-hidden="true" />
+                </button>
+              </li>
+            </ul>
+          </section>
 
-        <section aria-labelledby="profile-reports">
-          <h2 id="profile-reports" class="gp-section-title">Tu perfil</h2>
-          <ul class="entries">
-            <li v-for="report in PROFILE_REPORTS" :key="report.path">
-              <button type="button" class="entry gp-focusable" @click="ionRouter.push(report.path)">
-                <span class="glyph profile" aria-hidden="true"><IonIcon :icon="report.icon" /></span>
-                <span class="copy"><strong>{{ report.title }}</strong><span>{{ report.text }}</span></span>
-                <IonIcon class="go" :icon="chevronForward" aria-hidden="true" />
-              </button>
-            </li>
-          </ul>
-        </section>
+          <section aria-labelledby="profile-reports">
+            <h2 id="profile-reports" class="gp-section-title">Tu perfil</h2>
+            <ul class="entries">
+              <li v-for="report in PROFILE_REPORTS" :key="report.path">
+                <button type="button" class="entry gp-focusable" @click="ionRouter.push(report.path)">
+                  <span class="glyph profile" aria-hidden="true"><IonIcon :icon="report.icon" /></span>
+                  <span class="copy"><strong>{{ report.title }}</strong><span>{{ report.text }}</span></span>
+                  <IonIcon class="go" :icon="chevronForward" aria-hidden="true" />
+                </button>
+              </li>
+            </ul>
+          </section>
+        </div>
       </main>
     </IonContent>
   </IonPage>
@@ -79,6 +81,7 @@ const PROFILE_REPORTS = [
 .reports-hub {
   --background: var(--gp-canvas);
 }
+.report-groups { --gp-cell-min: 19rem; }
 .verifying {
   display: grid;
   justify-items: center;
