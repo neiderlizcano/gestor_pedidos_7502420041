@@ -162,11 +162,13 @@ class EliminarCuentaControladorTest {
         verifyNoInteractions(cuentas);
     }
 
-    @Test
-    void rechazaMetadataFormularioAunqueYaNoHayaBytesNiLongitud() throws Exception {
-        mvc.perform(autenticada().contentType(MediaType.APPLICATION_FORM_URLENCODED))
-                .andExpect(status().isBadRequest());
-        verifyNoInteractions(cuentas);
+    // Render puede quitar Content-Length: 0; sin bytes reales el Content-Type de Android se tolera
+    @ParameterizedTest
+    @ValueSource(strings = {MediaType.APPLICATION_FORM_URLENCODED_VALUE, MediaType.APPLICATION_JSON_VALUE})
+    void aceptaContentTypeSinBytesNiLongitudDeclarada(String tipo) throws Exception {
+        mvc.perform(autenticada().contentType(tipo)).andExpect(status().isNoContent());
+        verify(cuentas).eliminar(A);
+        verifyNoMoreInteractions(cuentas);
     }
 
     // Android (HttpURLConnection/CapacitorHttp) envia Content-Type con Content-Length: 0 en todo DELETE.
@@ -202,10 +204,11 @@ class EliminarCuentaControladorTest {
     }
 
     @Test
-    void longitudCeroNoAdmiteTransferEncoding() throws Exception {
+    void transferEncodingSinBytesSeTolera() throws Exception {
         mvc.perform(autenticada().contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .header("Transfer-Encoding", "chunked").with(longitudCero())).andExpect(status().isBadRequest());
-        verifyNoInteractions(cuentas);
+                .header("Transfer-Encoding", "chunked").with(longitudCero())).andExpect(status().isNoContent());
+        verify(cuentas).eliminar(A);
+        verifyNoMoreInteractions(cuentas);
     }
 
     @ParameterizedTest
@@ -214,13 +217,6 @@ class EliminarCuentaControladorTest {
         var solicitud = delete(RUTA).contentType(MediaType.APPLICATION_FORM_URLENCODED).with(longitudCero());
         if (caso.equals("invalido")) solicitud.header("Authorization", "Bearer " + token(claims(A), clave()));
         mvc.perform(solicitud).andExpect(status().isUnauthorized());
-        verifyNoInteractions(cuentas);
-    }
-
-    @Test
-    void contentTypeSinLongitudDeclaradaSigueRechazado() throws Exception {
-        // MockHttpServletRequest sin contenido informa longitud -1, igual que HTTP/2 sin content-length
-        mvc.perform(autenticada().contentType(MediaType.APPLICATION_JSON)).andExpect(status().isBadRequest());
         verifyNoInteractions(cuentas);
     }
 

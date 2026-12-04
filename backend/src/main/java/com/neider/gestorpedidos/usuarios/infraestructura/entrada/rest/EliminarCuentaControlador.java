@@ -24,16 +24,15 @@ public class EliminarCuentaControlador {
     @DeleteMapping("/api/v1/usuarios/me")
     public ResponseEntity<Void> eliminar(HttpServletRequest solicitud)
             throws IOException, ServletRequestBindingException {
-        // No hay representacion de entrada: rechazar Content-Type tambien cubre
-        // formularios consumidos por filtros, sin longitud ni Transfer-Encoding (HTTP/2).
-        // Excepcion: HttpURLConnection de Android (usado por CapacitorHttp) anade
-        // Content-Type a todo DELETE aunque no tenga cuerpo. Solo se tolera con
-        // Content-Length: 0 declarado, que prueba la ausencia de cuerpo; con longitud
-        // desconocida (-1) se sigue rechazando.
-        boolean sinCuerpoDeclarado = solicitud.getContentLengthLong() == 0;
-        if (solicitud.getQueryString() != null || solicitud.getContentLengthLong() > 0
-                || (solicitud.getContentType() != null && !sinCuerpoDeclarado)
-                || solicitud.getHeader("Transfer-Encoding") != null
+        // No hay representacion de entrada. La ausencia de cuerpo se comprueba con los bytes
+        // reales, leidos por CuerpoEliminacionFiltro antes de que FormContentFilter los consuma.
+        // Content-Type sin cuerpo se tolera: HttpURLConnection de Android (CapacitorHttp) lo
+        // anade a todo DELETE y el proxy de Render puede quitar Content-Length: 0. Si el
+        // filtro no se ejecuto, no hay prueba de ausencia de cuerpo y se rechaza. Transfer-Encoding
+        // sin bytes tampoco se rechaza: el proxy puede reencuadrar la peticion.
+        Object cuerpoPresente = solicitud.getAttribute(CuerpoEliminacionFiltro.CUERPO_PRESENTE);
+        if (!Boolean.FALSE.equals(cuerpoPresente)
+                || solicitud.getQueryString() != null || solicitud.getContentLengthLong() > 0
                 || !solicitud.getParameterMap().isEmpty()
                 || solicitud.getInputStream().read() != -1) {
             throw new ServletRequestBindingException("La eliminacion no admite cuerpo ni parametros.");

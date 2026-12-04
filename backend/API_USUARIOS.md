@@ -25,10 +25,13 @@ PUT conserva el UUID y el correo del perfil persistido; no sincroniza cambios de
 correo de Auth. Estas operaciones de perfil no llaman a Supabase Auth.
 
 DELETE es una operacion separada: solo exige el sub del JWT, sin email ni perfil,
-sin cuerpo, Content-Type o parametros. Unica excepcion: se tolera un Content-Type
-si la peticion declara `Content-Length: 0`, porque HttpURLConnection de Android
-(CapacitorHttp, cliente Ionic de Unidad 4) lo anade a todo DELETE sin cuerpo. Con
-longitud desconocida, Transfer-Encoding, bytes o parametros se sigue rechazando.
+sin cuerpo ni parametros. La ausencia de cuerpo se comprueba con los bytes reales:
+un filtro los lee antes de FormContentFilter, y si ese filtro no se ejecuto se
+rechaza. Un Content-Type sin bytes se tolera, porque HttpURLConnection de Android
+(CapacitorHttp, cliente Ionic de Unidad 4) lo anade a todo DELETE y el proxy de
+Render puede quitar `Content-Length: 0`. Bytes de cuerpo (aunque un filtro los
+consuma), Content-Length mayor que 0 o parametros se rechazan; Transfer-Encoding
+sin bytes se tolera por el mismo motivo.
 Usa la funcion protegida delete-my-account y Auth Admin; nunca recibe un UUID
 objetivo ni utiliza el adaptador JDBC antiguo.
 Solo responde 204 tras confirmacion remota. Errores de autenticacion son 401,
