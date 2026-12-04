@@ -16,7 +16,7 @@ import { closeRecoveredSession } from '../application/services/close-recovered-s
 import { PasswordRecoveryService } from '../application/services/PasswordRecoveryService';
 import type { AuthGateway } from '../domain/ports/out/AuthGateway';
 import type { PasswordRecoveryGateway } from '../domain/ports/out/PasswordRecoveryGateway';
-import type { AccessTokenProvider } from '../domain/ports/out/ProfileGateway';
+import type { AccessTokenProvider } from '../domain/ports/out/AccessTokenProvider';
 import type { SessionBarrier } from '../domain/ports/out/SessionBarrier';
 import { readPublicEnv } from './public-env';
 import { resolveSupabaseConfig } from './supabase-config';

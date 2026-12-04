@@ -6,8 +6,9 @@ import {
 } from '@ionic/vue';
 import {
   alertCircleOutline, idCardOutline, informationCircleOutline, logOutOutline, personCircleOutline, pulseOutline,
+  receiptOutline,
 } from 'ionicons/icons';
-import { PROFILE_PATH } from '../auth/navigation';
+import { ORDERS_PATH, PROFILE_PATH } from '../auth/navigation';
 import { useSignOut } from '../auth/forms';
 import { useSessionAccess } from '../auth/session-state';
 import { useAuth } from '../context';
@@ -42,7 +43,7 @@ const email = computed(() =>
       </main>
       <main v-else class="home">
         <h1 class="welcome">Hola</h1>
-        <p class="lead">Ya puedes usar Gestor de Pedidos. La gestión de pedidos llegará en la próxima versión.</p>
+        <p class="lead">Registra y consulta tus pedidos, y mantén al día tu perfil.</p>
 
         <IonCard>
           <IonCardHeader>
@@ -66,6 +67,10 @@ const email = computed(() =>
         </IonCard>
 
         <IonList inset aria-label="Herramientas">
+          <IonItem :router-link="ORDERS_PATH" detail>
+            <IonIcon slot="start" :icon="receiptOutline" aria-hidden="true" />
+            <IonLabel>Mis pedidos</IonLabel>
+          </IonItem>
           <IonItem :router-link="PROFILE_PATH" detail>
             <IonIcon slot="start" :icon="idCardOutline" aria-hidden="true" />
             <IonLabel>Mi perfil</IonLabel>

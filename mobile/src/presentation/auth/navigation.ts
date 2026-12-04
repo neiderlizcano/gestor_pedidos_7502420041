@@ -13,6 +13,17 @@ export const LOGIN_PATH = '/login';
 export const REGISTER_PATH = '/registro';
 export const RECOVER_PATH = '/recuperar';
 export const PROFILE_PATH = '/perfil';
+export const ORDERS_PATH = '/pedidos';
+export const NEW_ORDER_PATH = '/pedidos/nuevo';
+export const orderDetailPath = (id: number): string => `${ORDERS_PATH}/${id}`;
+export const orderEditPath = (id: number): string => `${ORDERS_PATH}/${id}/editar`;
+
+// Identificador de pedido de una ruta (/pedidos/:id); null si no es un entero positivo
+export function parseOrderId(raw: unknown): number | null {
+  if (typeof raw !== 'string' || !/^[1-9]\d{0,15}$/.test(raw)) return null;
+  const id = Number(raw);
+  return Number.isSafeInteger(id) ? id : null;
+}
 
 export interface RouteTarget {
   readonly fullPath: string;

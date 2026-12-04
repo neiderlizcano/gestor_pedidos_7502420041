@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { AccessCredential, AccessTokenProvider } from '../../domain/ports/out/ProfileGateway';
+import type { AccessCredential, AccessTokenProvider } from '../../domain/ports/out/AccessTokenProvider';
 
 export type SupabaseSessionReader = Pick<SupabaseClient['auth'], 'getSession'>;
 

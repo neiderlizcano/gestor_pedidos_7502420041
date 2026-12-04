@@ -119,7 +119,7 @@ Los archivos publicables se entregan mediante operaciones Git revisadas. No se i
 
 ## Unidad 4 — Cliente Ionic Vue (`mobile/`)
 
-Cliente multiplataforma con inicio de sesión, registro, recuperación de contraseña por código OTP y navegación autenticada sobre Supabase Auth, y una pantalla pública de diagnóstico que comprueba `GET /actuator/health` del backend en Render. Las funciones de pedidos y perfil se incorporarán en los siguientes cortes. El proyecto nativo de Capacitor está en `mobile/android/` y es independiente del proyecto Kotlin de Unidad 3 en `android/`.
+Cliente multiplataforma con inicio de sesión, registro, recuperación de contraseña por código OTP y navegación autenticada sobre Supabase Auth, y una pantalla pública de diagnóstico que comprueba `GET /actuator/health` del backend en Render. Incluye el CRUD del perfil propio (C4-04A) y de los pedidos propios (C4-05); los reportes se incorporarán en un corte posterior. El proyecto nativo de Capacitor está en `mobile/android/` y es independiente del proyecto Kotlin de Unidad 3 en `android/`.
 
 ### Arquitectura
 
@@ -440,6 +440,36 @@ Reutiliza el contrato de Supabase Auth de la Unidad 3 (`android/`): `POST /auth/
   - `profile-http.spec.ts`: contrato HTTP, códigos de error, red y plazo, y mapeadores;
   - `ProfileService.spec.ts`: casos de uso, sesión, 401 y eliminación;
   - `profile-view-model.spec.ts`: validación, estados, resultado incierto, confirmación, salida de la vista, mensajes y ruta.
+
+### Pedidos: CRUD de pedidos propios (C4-05)
+
+- **Alcance:** cada usuario lista, crea, consulta, edita y elimina solo sus propios pedidos. El propietario lo fija la API a partir del JWT y la RLS aísla por `usuario_id = auth.uid()`. No requiere perfil. Los cuatro reportes no forman parte de este corte.
+- **Contratos usados** (sin cambios en el backend; ninguna petición lleva id de usuario ni propietario):
+
+  | Operación | Petición | Respuesta |
+  |---|---|---|
+  | Listar | `GET /api/v1/pedidos` | 200 con un arreglo ordenado por id, sin paginación |
+  | Consultar | `GET /api/v1/pedidos/{id}` | 200 con el pedido |
+  | Crear | `POST /api/v1/pedidos` con los 12 campos | 201 con el pedido y `Location` |
+  | Actualizar | `PUT /api/v1/pedidos/{id}` con los 12 campos (reemplazo completo) | 200 con el pedido |
+  | Eliminar | `DELETE /api/v1/pedidos/{id}`, sin cuerpo ni `Content-Type` | 204 |
+
+  Campos: `fecha`, `fechaEnvio`, `fechaEntrega` (`AAAA-MM-DD`), `cliente`, `proveedor`, `valor`, `estado`, `pais`, `departamento`, `ciudad`, `nomenclaturaVivienda` y `propina`. Errores `ProblemDetail`: 400 datos o id inválidos, 401 sin autenticación válida, 403, y 404 tanto si el pedido no existe como si es de otra cuenta (la app muestra el mismo mensaje en ambos casos).
+- **Capas:**
+  - dominio: `Order`, reglas en `order-rules.ts`, `OrderError` y el puerto `OrderGateway`; códigos comunes en `ApiError` y puerto común `AccessTokenProvider`;
+  - aplicación: `OrderService`, que implementa `OrderUseCases` y comparte con `ProfileService` el mismo `SessionAuthorizer`;
+  - adaptadores: `OrderHttpAdapter` con sus DTO y mapeadores en `order-dto.ts`, sobre el `ApiRequester` y el único `HttpClient` de `api-container.ts`;
+  - presentación: `useOrderListViewModel`, `useOrderDetailViewModel` y `useOrderFormViewModel`, y las vistas `OrdersView.vue` (`/pedidos`), `OrderDetailView.vue` (`/pedidos/:id`) y `OrderFormView.vue` (`/pedidos/nuevo` y `/pedidos/:id/editar`), todas privadas y enlazadas desde el inicio.
+- **Validación (las mismas reglas que la API y la base de datos):** todos los campos obligatorios; fechas de calendario reales con `fecha ≤ fechaEnvio ≤ fechaEntrega`; importes con hasta 10 dígitos enteros y 2 decimales, sin redondeo; `valor > 0` y `propina ≥ 0`. Los textos se envían sin espacios al inicio ni al final. Los datos inválidos no se envían.
+- **Controles:** fechas con selector de calendario (el mínimo de envío es la fecha del pedido y el de entrega, la de envío); estado con selector del catálogo de Unidad 3 (Pendiente, En preparación, Enviado, Entregado, Cancelado); importes con teclado decimal, que admite coma. Al editar, un estado recibido fuera del catálogo se conserva como opción.
+- **Integración con la sesión:** la misma que el perfil (sesión vigente de la misma cuenta, resultados descartados si la sesión cambia, revalidación ante un 401 y reintento solo de las consultas).
+- **Resultado incierto:** tras una escritura terminada por red, plazo, respuesta inesperada o cambio de sesión se bloquea repetirla: al crear, hasta revisar «Mis pedidos» (evita duplicados); al editar, hasta recargar el pedido; al eliminar, hasta volver a consultar.
+- **Eliminación:** exige confirmación en un diálogo.
+- **Pruebas:**
+  - `order-rules.spec.ts`: reglas, normalización, mensajes y formatos;
+  - `order-http.spec.ts`: contrato HTTP, códigos 400/401/403/404/5xx, red y plazo, y mapeadores;
+  - `OrderService.spec.ts`: casos de uso, validación previa, ids, sesión y 401;
+  - `order-view-models.spec.ts`: lista, detalle y formulario, estados de carga y error, resultado incierto y salida de la vista.
 
 ### Ejecución, pruebas y compilación
 

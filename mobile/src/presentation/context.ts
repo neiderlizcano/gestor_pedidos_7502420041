@@ -1,5 +1,6 @@
 import { inject, type InjectionKey } from 'vue';
 import type { AuthUseCases } from '../application/ports/in/auth-use-cases';
+import type { OrderUseCases } from '../application/ports/in/order-use-cases';
 import type { PasswordRecoveryUseCases } from '../application/ports/in/password-recovery-use-cases';
 import type { ProfileUseCases } from '../application/ports/in/profile-use-cases';
 import type { UseCases } from '../application/ports/in/use-cases';
@@ -8,6 +9,7 @@ export const USE_CASES: InjectionKey<UseCases> = Symbol('use-cases');
 export const AUTH_USE_CASES: InjectionKey<AuthUseCases> = Symbol('auth-use-cases');
 export const PASSWORD_RECOVERY_USE_CASES: InjectionKey<PasswordRecoveryUseCases> = Symbol('password-recovery-use-cases');
 export const PROFILE_USE_CASES: InjectionKey<ProfileUseCases> = Symbol('profile-use-cases');
+export const ORDER_USE_CASES: InjectionKey<OrderUseCases> = Symbol('order-use-cases');
 
 export function useApplication(): UseCases {
   const app = inject(USE_CASES);
@@ -34,4 +36,11 @@ export function useProfile(): ProfileUseCases {
   const profile = inject(PROFILE_USE_CASES);
   if (!profile) throw new Error('Falta configurar el perfil.');
   return profile;
+}
+
+// Pedidos propios sobre la API REST (C4-05)
+export function useOrders(): OrderUseCases {
+  const orders = inject(ORDER_USE_CASES);
+  if (!orders) throw new Error('Falta configurar los pedidos.');
+  return orders;
 }
