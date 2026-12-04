@@ -405,6 +405,42 @@ Reutiliza el contrato de Supabase Auth de la Unidad 3 (`android/`): `POST /auth/
   - `password-recovery-residual.spec.ts`: hallazgos residuales H1 y H2. Cubre, con reapertura, login y renovación pendientes de la misma cuenta y de otra, sesión abierta de otra cuenta y login nuevo posterior al cambio. También cubre el sellado durante el descarte con `/logout` pendiente, correcto o con 503, y la conservación de H3 y H4.
   - `password-recovery-audit.spec.ts`: hallazgos de la auditoría de C4-03D con el SDK real. Cubre que un cambio tardío no cierre la sesión de otra cuenta, que un cliente descartado no vuelva a guardar la sesión, la liberación de canales y oyentes, y que una respuesta antigua no altere el formulario posterior. Incluye controles del comportamiento normal.
 
+### Mi perfil: CRUD del perfil propio (C4-04A)
+
+- **Cuenta y perfil son distintos:**
+  - La cuenta (correo, contraseña y sesión) pertenece a Supabase Auth.
+  - El perfil es la fila de `public.usuarios`: `id`, `username`, `nombre` y `email`. Se gestiona con la API REST de Unidad 3, sin cambios en el backend.
+  - El `id` y el `email` los fija el servidor a partir del JWT y no se pueden editar.
+- **Contratos usados** (todos identifican la cuenta por el JWT; ninguna ruta lleva id, correo ni parámetros):
+
+  | Operación | Petición | Respuesta |
+  |---|---|---|
+  | Consultar | `GET /api/v1/usuarios/me` | 200 con el perfil, o 404 si la cuenta aún no tiene perfil |
+  | Crear | `POST /api/v1/usuarios` con `{username, nombre}` | 201 con el perfil, o 409 si ya existe un perfil para la cuenta o su correo |
+  | Actualizar | `PUT /api/v1/usuarios/me` con `{username, nombre}` | 200 con el perfil, o 404 si no existe |
+  | Eliminar cuenta | `DELETE /api/v1/usuarios/me`, sin cuerpo ni `Content-Type` | 204 |
+
+  Eliminar borra la cuenta de Auth y, en cascada, el perfil y los pedidos. Los errores siguen el formato `ProblemDetail`: 400 datos inválidos, 401 sin autenticación válida, 403, 409, 503 y 504.
+- **Capas:**
+  - dominio: `UserProfile`, `ProfileError` y los puertos `ProfileGateway` y `AccessTokenProvider`;
+  - aplicación: `ProfileService`, que implementa `ProfileUseCases`;
+  - adaptadores: `ProfileHttpAdapter` con sus DTO y mapeadores en `profile-dto.ts`, y `SupabaseAccessTokenProvider`;
+  - presentación: `useProfileViewModel` y la vista `ProfileView.vue` en la ruta privada `/perfil`, enlazada desde el inicio.
+- **Integración con la sesión:**
+  - Solo se llama a la API con una sesión vigente, y el token debe ser de esa misma cuenta.
+  - El token se lee a través del SDK y del almacenamiento protegido por la barrera, así que una sesión provisional o bloqueada por I5 nunca se usa.
+  - Si la sesión cambia mientras la petición está en curso, su resultado se descarta.
+  - Ante un 401 se revalida la sesión. Las consultas se repiten una vez con un token nuevo de la misma cuenta; las escrituras no se reenvían.
+  - Tras eliminar la cuenta se cierra la sesión local.
+- **Validación:** `username` y `nombre` son obligatorios y se envían sin espacios al inicio ni al final. La API no fija longitudes ni formato, y la app no inventa más reglas.
+- **Resultado incierto:** si una escritura termina por red, plazo, respuesta inesperada o cambio de sesión, la app no sabe si se aplicó. Lo indica y bloquea nuevas escrituras hasta que una consulta muestre el estado real.
+- **Eliminación:** exige confirmación en un diálogo.
+- **Arranque de Render:** el plazo de cada petición es de 30 s. Si el servicio está inactivo, la primera petición puede agotarlo y la app propone reintentar.
+- **Pruebas:**
+  - `profile-http.spec.ts`: contrato HTTP, códigos de error, red y plazo, y mapeadores;
+  - `ProfileService.spec.ts`: casos de uso, sesión, 401 y eliminación;
+  - `profile-view-model.spec.ts`: validación, estados, resultado incierto, confirmación, salida de la vista, mensajes y ruta.
+
 ### Ejecución, pruebas y compilación
 
 | Comando | Resultado |

@@ -7,9 +7,10 @@ import '@ionic/vue/css/typography.css';
 import '@ionic/vue/css/padding.css';
 import App from './presentation/App.vue';
 import { createAppRouter } from './presentation/router';
-import { AUTH_USE_CASES, PASSWORD_RECOVERY_USE_CASES, USE_CASES } from './presentation/context';
+import { AUTH_USE_CASES, PASSWORD_RECOVERY_USE_CASES, PROFILE_USE_CASES, USE_CASES } from './presentation/context';
 import { useCases } from './bootstrap/container';
 import { authUseCases, passwordRecoveryUseCases } from './bootstrap/auth-container';
+import { profileUseCases } from './bootstrap/profile-container';
 import { isAuthError } from './domain/exceptions/AuthError';
 import './presentation/theme/variables.css';
 
@@ -18,6 +19,7 @@ const app = createApp(App)
   .provide(USE_CASES, useCases)
   .provide(AUTH_USE_CASES, authUseCases)
   .provide(PASSWORD_RECOVERY_USE_CASES, passwordRecoveryUseCases)
+  .provide(PROFILE_USE_CASES, profileUseCases)
   .use(IonicVue, { mode: 'md' })
   .use(router);
 

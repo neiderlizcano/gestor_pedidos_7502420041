@@ -1,11 +1,13 @@
 import { inject, type InjectionKey } from 'vue';
 import type { AuthUseCases } from '../application/ports/in/auth-use-cases';
 import type { PasswordRecoveryUseCases } from '../application/ports/in/password-recovery-use-cases';
+import type { ProfileUseCases } from '../application/ports/in/profile-use-cases';
 import type { UseCases } from '../application/ports/in/use-cases';
 
 export const USE_CASES: InjectionKey<UseCases> = Symbol('use-cases');
 export const AUTH_USE_CASES: InjectionKey<AuthUseCases> = Symbol('auth-use-cases');
 export const PASSWORD_RECOVERY_USE_CASES: InjectionKey<PasswordRecoveryUseCases> = Symbol('password-recovery-use-cases');
+export const PROFILE_USE_CASES: InjectionKey<ProfileUseCases> = Symbol('profile-use-cases');
 
 export function useApplication(): UseCases {
   const app = inject(USE_CASES);
@@ -25,4 +27,11 @@ export function usePasswordRecovery(): PasswordRecoveryUseCases {
   const recovery = inject(PASSWORD_RECOVERY_USE_CASES);
   if (!recovery) throw new Error('Falta configurar la recuperación de contraseña.');
   return recovery;
+}
+
+// Perfil propio sobre la API REST (C4-04A)
+export function useProfile(): ProfileUseCases {
+  const profile = inject(PROFILE_USE_CASES);
+  if (!profile) throw new Error('Falta configurar el perfil.');
+  return profile;
 }

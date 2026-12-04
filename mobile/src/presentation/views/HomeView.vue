@@ -4,7 +4,10 @@ import {
   IonButton, IonButtons, IonCard, IonCardContent, IonCardHeader, IonCardSubtitle, IonCardTitle, IonContent,
   IonHeader, IonIcon, IonItem, IonLabel, IonList, IonPage, IonSpinner, IonTitle, IonToolbar,
 } from '@ionic/vue';
-import { alertCircleOutline, informationCircleOutline, logOutOutline, personCircleOutline, pulseOutline } from 'ionicons/icons';
+import {
+  alertCircleOutline, idCardOutline, informationCircleOutline, logOutOutline, personCircleOutline, pulseOutline,
+} from 'ionicons/icons';
+import { PROFILE_PATH } from '../auth/navigation';
 import { useSignOut } from '../auth/forms';
 import { useSessionAccess } from '../auth/session-state';
 import { useAuth } from '../context';
@@ -63,6 +66,10 @@ const email = computed(() =>
         </IonCard>
 
         <IonList inset aria-label="Herramientas">
+          <IonItem :router-link="PROFILE_PATH" detail>
+            <IonIcon slot="start" :icon="idCardOutline" aria-hidden="true" />
+            <IonLabel>Mi perfil</IonLabel>
+          </IonItem>
           <IonItem router-link="/diagnostico" detail>
             <IonIcon slot="start" :icon="pulseOutline" aria-hidden="true" />
             <IonLabel>Estado del servidor</IonLabel>

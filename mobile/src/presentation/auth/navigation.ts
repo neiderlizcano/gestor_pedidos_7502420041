@@ -12,6 +12,7 @@ export const HOME_PATH = '/inicio';
 export const LOGIN_PATH = '/login';
 export const REGISTER_PATH = '/registro';
 export const RECOVER_PATH = '/recuperar';
+export const PROFILE_PATH = '/perfil';
 
 export interface RouteTarget {
   readonly fullPath: string;

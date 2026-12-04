@@ -8,6 +8,15 @@ export interface HttpResponse {
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+export interface HttpRequestOptions {
+  // Se envía como «Authorization: Bearer …»; nunca se registra
+  readonly bearerToken?: string;
+  // Cuerpo JSON. Sin él no se envía cuerpo ni Content-Type (la API rechaza ambos en DELETE)
+  readonly json?: unknown;
+}
+
 export class HttpClient {
   constructor(
     private readonly baseUrl: string,
@@ -16,7 +25,19 @@ export class HttpClient {
   ) {}
 
   // Devuelve cualquier código HTTP; lanza NetworkError si la respuesta no llega completa
-  async get(path: string): Promise<HttpResponse> {
+  get(path: string): Promise<HttpResponse> {
+    return this.request('GET', path);
+  }
+
+  async request(method: HttpMethod, path: string, options: HttpRequestOptions = {}): Promise<HttpResponse> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (options.bearerToken !== undefined) headers.Authorization = `Bearer ${options.bearerToken}`;
+    const init: RequestInit = { method, headers };
+    if (options.json !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(options.json);
+    }
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     // El plazo cubre cabeceras y cuerpo: se libera solo al terminar la lectura
@@ -28,10 +49,7 @@ export class HttpClient {
 
     try {
       const response = await Promise.race([
-        this.fetchFn(`${this.baseUrl}${path}`, {
-          headers: { Accept: 'application/json' },
-          signal: controller.signal,
-        }),
+        this.fetchFn(`${this.baseUrl}${path}`, { ...init, signal: controller.signal }),
         aborted,
       ]).catch((error: unknown) => {
         throw error instanceof NetworkError ? error : failure();
