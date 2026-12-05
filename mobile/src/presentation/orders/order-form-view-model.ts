@@ -1,9 +1,9 @@
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, shallowRef } from 'vue';
 import type { OrderUseCases } from '../../application/ports/in/order-use-cases';
 import { isUncertainOutcome } from '../../domain/exceptions/ApiError';
 import { isOrderError } from '../../domain/exceptions/OrderError';
 import { ORDER_FIELDS, ORDER_STATES, isCatalogState, type Order, type OrderData, type OrderField } from '../../domain/model/Order';
-import { validateOrderData } from '../../domain/model/order-rules';
+import { normalizeOrderData, validateOrderData } from '../../domain/model/order-rules';
 import { useOperationFlow } from './order-flow';
 import {
   UNCERTAIN_CREATE_MESSAGE, UNCERTAIN_UPDATE_MESSAGE, issueMessage, orderErrorMessage, todayIso,
@@ -51,6 +51,7 @@ export function useOrderFormViewModel(orders: OrderUseCases, today: () => string
   const editingId = ref<number | null>(null);
   const status = ref<OrderFormStatus>('ready');
   const data = reactive<OrderDraft>(emptyOrderData(today()));
+  const baseline = shallowRef<OrderData>({ ...data });
   // Estado recibido al editar: se admite aunque no esté en el catálogo
   const originalState = ref<string | null>(null);
   const touched = reactive<Partial<Record<OrderField, boolean>>>({});
@@ -73,9 +74,20 @@ export function useOrderFormViewModel(orders: OrderUseCases, today: () => string
     originalState.value && !isCatalogState(originalState.value) ? [...ORDER_STATES, originalState.value] : [...ORDER_STATES],
   );
   const canSave = computed(() => busy.value === null && status.value === 'ready' && !uncertain.value);
+  const hasUnsavedChanges = computed(() => {
+    if (status.value !== 'ready') return false;
+    const current = normalizeOrderData(data);
+    const original = normalizeOrderData(baseline.value);
+    return ORDER_FIELDS.some((field) => (
+      DECIMAL_FIELDS.has(field) && issues.value[field]
+        ? data[field].trim() !== baseline.value[field].trim()
+        : current[field] !== original[field]
+    ));
+  });
 
   function fill(source: OrderData): void {
     Object.assign(data, source);
+    baseline.value = { ...source };
     for (const field of ORDER_FIELDS) touched[field] = false;
     submitted.value = false;
   }
@@ -148,6 +160,7 @@ export function useOrderFormViewModel(orders: OrderUseCases, today: () => string
       }
       return null;
     }
+    baseline.value = snapshot;
     return result.value;
   }
 
@@ -163,7 +176,7 @@ export function useOrderFormViewModel(orders: OrderUseCases, today: () => string
   }
 
   return {
-    editingId, status, data, creating, issues, visibleErrors, stateOptions, busy, errorMessage, uncertain, canSave,
+    editingId, status, data, creating, issues, visibleErrors, stateOptions, busy, errorMessage, uncertain, canSave, hasUnsavedChanges,
     startCreate, startEdit, touch, set, save, reset,
   };
 }

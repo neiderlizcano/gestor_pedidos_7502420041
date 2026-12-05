@@ -11,7 +11,7 @@ const TONES: Record<string, string> = {
   Entregado: 'delivered',
   Cancelado: 'cancelled',
 };
-const tone = computed(() => TONES[props.estado] ?? 'other');
+const tone = computed(() => Object.hasOwn(TONES, props.estado) ? TONES[props.estado] : 'other');
 </script>
 
 <template>
@@ -26,7 +26,8 @@ const tone = computed(() => TONES[props.estado] ?? 'other');
   font-size: 0.8125rem;
   font-weight: 600;
   line-height: 1.5;
-  white-space: nowrap;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 .state--pending {
   background: #fef3c7;
@@ -49,7 +50,7 @@ const tone = computed(() => TONES[props.estado] ?? 'other');
   color: #991b1b;
 }
 .state--other {
-  background: var(--ion-color-step-100, #e5e7eb);
-  color: var(--app-text);
+  background: var(--gp-track);
+  color: var(--gp-text);
 }
 </style>

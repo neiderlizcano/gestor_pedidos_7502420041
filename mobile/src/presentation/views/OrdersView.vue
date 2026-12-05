@@ -1,22 +1,36 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import {
-  IonBackButton, IonButton, IonButtons, IonCard, IonCardContent, IonContent, IonFab, IonFabButton, IonHeader, IonIcon,
-  IonPage, IonRefresher, IonRefresherContent, IonSpinner, IonTitle, IonToolbar, onIonViewDidLeave, onIonViewWillEnter,
-  type RefresherCustomEvent,
+  IonBackButton, IonButton, IonButtons, IonContent, IonHeader, IonIcon, IonPage, IonRefresher, IonRefresherContent,
+  IonSearchbar, IonSpinner, IonTitle, IonToolbar, onIonViewDidLeave, onIonViewWillEnter, type RefresherCustomEvent,
 } from '@ionic/vue';
-import { add, alertCircleOutline, checkmarkCircleOutline, receiptOutline, refreshOutline } from 'ionicons/icons';
-import { HOME_PATH, NEW_ORDER_PATH, orderDetailPath } from '../auth/navigation';
+import { addOutline, alertCircleOutline, checkmarkCircleOutline, receiptOutline, refreshOutline, searchOutline } from 'ionicons/icons';
+import { HOME_PATH, NEW_ORDER_PATH } from '../auth/navigation';
 import { useSessionAccess } from '../auth/session-state';
 import { useAuth, useOrders } from '../context';
-import OrderStateBadge from '../orders/OrderStateBadge.vue';
-import { formatDate, formatMoney } from '../orders/order-messages';
+import BarBreakdown from '../design/BarBreakdown.vue';
+import EmptyState from '../design/EmptyState.vue';
+import MetricTile from '../design/MetricTile.vue';
+import SkeletonRows from '../design/SkeletonRows.vue';
+import OrderListCard from '../orders/OrderListCard.vue';
 import { useOrderListViewModel } from '../orders/order-list-view-model';
 import { takeOrderNotice } from '../orders/order-notices';
+import { countLabel, formatCents } from '../reports/report-messages';
 
 const { usable, signingOut } = useSessionAccess(useAuth());
-const { status, items, busy, errorMessage, load, reset } = useOrderListViewModel(useOrders());
+const {
+  status, busy, errorMessage, search, selectedState, loaded, visibleItems, clearFilters, load, reset,
+} = useOrderListViewModel(useOrders());
 const notice = ref<string | null>(null);
+
+const stateFilters = computed(() => {
+  const available = loaded.value.groups.map((group) => group.key);
+  return selectedState.value !== null && !available.includes(selectedState.value)
+    ? [...available, selectedState.value] : available;
+});
+const bars = computed(() => loaded.value.groups.map(({ key, count }) => ({
+  key, label: key, amount: count, display: countLabel(count),
+})));
 
 let active = false;
 onIonViewWillEnter(() => {
@@ -24,20 +38,13 @@ onIonViewWillEnter(() => {
   notice.value = takeOrderNotice();
   if (usable.value) void load();
 });
-// Salir de la pantalla abandona lo pendiente y borra los datos de la memoria de la vista
 onIonViewDidLeave(() => {
   active = false;
   notice.value = null;
   reset();
 });
-// La sesión pudo confirmarse después de entrar (arranque o renovación)
 watch(usable, (now) => {
   if (now && active && status.value === 'loading' && busy.value === null) void load();
-});
-
-const summary = computed(() => {
-  const count = items.value.length;
-  return count === 1 ? '1 pedido' : `${count} pedidos`;
 });
 
 async function refresh(event: RefresherCustomEvent): Promise<void> {
@@ -68,12 +75,22 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
 
       <main v-if="!usable" class="gp-layout verifying" aria-busy="true">
         <IonSpinner name="crescent" aria-hidden="true" />
-        <p role="status" aria-live="polite">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
+        <p role="status">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
       </main>
 
-      <main v-else class="gp-layout gp-layout--wide orders" :aria-busy="busy !== null">
-        <p class="visually-hidden" role="status" aria-live="polite">{{ busy ? 'Cargando tus pedidos…' : '' }}</p>
+      <main v-else class="gp-layout gp-layout--wide">
+        <header class="orders-heading">
+          <div>
+            <h1>Seguimiento de pedidos</h1>
+            <p class="gp-muted">Consulta el estado y las fechas de tus pedidos.</p>
+          </div>
+          <IonButton color="secondary" :router-link="NEW_ORDER_PATH">
+            <IonIcon slot="start" :icon="addOutline" aria-hidden="true" />
+            Nuevo pedido
+          </IonButton>
+        </header>
 
+        <p v-if="busy && status === 'ready'" class="visually-hidden" role="status">Actualizando pedidos…</p>
         <div v-if="notice" class="app-banner app-banner--info" role="status">
           <IonIcon :icon="checkmarkCircleOutline" aria-hidden="true" />
           <p>{{ notice }}</p>
@@ -83,139 +100,124 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
           <p>{{ errorMessage }}</p>
         </div>
 
-        <div v-if="status === 'loading'" class="verifying">
-          <IonSpinner name="crescent" aria-hidden="true" />
-          <p>Cargando tus pedidos…</p>
-        </div>
+        <SkeletonRows v-if="status === 'loading'" label="Cargando tus pedidos…" />
 
-        <IonCard v-else-if="status === 'loadError'" class="order-card">
-          <IonCardContent>
-            <p>No se pudieron cargar tus pedidos.</p>
-            <IonButton expand="block" :disabled="busy !== null" @click="load">
-              <IonSpinner v-if="busy" slot="start" name="crescent" aria-hidden="true" />
-              <IonIcon v-else slot="start" :icon="refreshOutline" aria-hidden="true" />
+        <EmptyState v-else-if="status === 'loadError'" class="gp-panel" :icon="alertCircleOutline" title="No se pudieron cargar tus pedidos">
+          <template #actions>
+            <IonButton :disabled="busy !== null" @click="load">
+              <IonIcon slot="start" :icon="refreshOutline" aria-hidden="true" />
               Reintentar
             </IonButton>
-          </IonCardContent>
-        </IonCard>
-
-        <!-- Sin pedidos -->
-        <div v-else-if="items.length === 0" class="empty">
-          <IonIcon :icon="receiptOutline" aria-hidden="true" />
-          <h2>Aún no tienes pedidos</h2>
-          <p>Registra tu primer pedido para verlo aquí.</p>
-          <IonButton :router-link="NEW_ORDER_PATH">
-            <IonIcon slot="start" :icon="add" aria-hidden="true" />
-            Nuevo pedido
-          </IonButton>
-        </div>
+          </template>
+        </EmptyState>
 
         <template v-else>
-          <p class="count">{{ summary }}</p>
-          <ul class="gp-grid list" aria-label="Pedidos">
-            <li v-for="order in items" :key="order.id">
-              <IonCard class="order-card" button :router-link="orderDetailPath(order.id)">
-                <IonCardContent>
-                  <div class="row">
-                    <span class="id">Pedido #{{ order.id }}</span>
-                    <OrderStateBadge :estado="order.estado" />
-                  </div>
-                  <h2 class="client">{{ order.cliente }}</h2>
-                  <div class="row details">
-                    <span class="amount">{{ formatMoney(order.valor) }}</span>
-                    <span>Entrega: {{ formatDate(order.fechaEntrega) }}</span>
-                  </div>
-                  <p class="place">{{ order.ciudad }}, {{ order.departamento }}</p>
-                </IonCardContent>
-              </IonCard>
-            </li>
-          </ul>
+          <section class="gp-grid metrics" aria-label="Resumen de pedidos cargados">
+            <MetricTile label="Pedidos cargados" :value="loaded.summary.count.toLocaleString('es-CO')" accent />
+            <MetricTile label="Valor cargado" :value="formatCents(loaded.summary.valueCents)" />
+          </section>
+
+          <EmptyState v-if="loaded.summary.count === 0" class="gp-panel" :icon="receiptOutline" title="Aún no tienes pedidos">
+            <p>Registra tu primer pedido para verlo aquí.</p>
+          </EmptyState>
+
+          <template v-else>
+            <section class="gp-panel filters" aria-label="Buscar y filtrar pedidos">
+              <IonSearchbar
+                :value="search"
+                aria-label="Buscar pedidos"
+                aria-describedby="order-search-hint"
+                placeholder="Buscar"
+                cancel-button-text="Cancelar"
+                :debounce="0"
+                @ion-input="search = $event.detail.value ?? ''"
+              />
+              <p id="order-search-hint" class="search-hint gp-muted">Busca por ID, cliente, proveedor o ciudad.</p>
+              <div class="state-filters" role="group" aria-label="Filtrar por estado">
+                <button type="button" :aria-pressed="selectedState === null" @click="selectedState = null">Todos</button>
+                <button
+                  v-for="state in stateFilters"
+                  :key="state"
+                  type="button"
+                  :aria-pressed="selectedState === state"
+                  @click="selectedState = selectedState === state ? null : state"
+                >{{ state }}</button>
+              </div>
+              <details>
+                <summary>Distribución de pedidos cargados por estado</summary>
+                <BarBreakdown
+                  :items="bars"
+                  :selected="selectedState"
+                  caption="Pedidos cargados por estado"
+                  @select="selectedState = $event"
+                />
+              </details>
+            </section>
+
+            <p class="result-count gp-muted" role="status">
+              Mostrando {{ countLabel(visibleItems.length) }} · {{ loaded.summary.count.toLocaleString('es-CO') }} en la lista cargada
+            </p>
+            <EmptyState v-if="visibleItems.length === 0" class="gp-panel" :icon="searchOutline" title="Sin coincidencias">
+              <p>Prueba con otra búsqueda o quita el filtro de estado.</p>
+              <template #actions>
+                <IonButton fill="outline" @click="clearFilters">Limpiar búsqueda y filtros</IonButton>
+              </template>
+            </EmptyState>
+            <ul v-else class="gp-grid order-list" aria-label="Resultados de pedidos">
+              <li v-for="order in visibleItems" :key="order.id"><OrderListCard :order="order" /></li>
+            </ul>
+          </template>
         </template>
       </main>
-
-      <IonFab v-if="usable && status === 'ready' && items.length > 0" slot="fixed" vertical="bottom" horizontal="end">
-        <IonFabButton :router-link="NEW_ORDER_PATH" aria-label="Nuevo pedido">
-          <IonIcon :icon="add" aria-hidden="true" />
-        </IonFabButton>
-      </IonFab>
     </IonContent>
   </IonPage>
 </template>
 
 <style scoped>
-.orders {
-  padding-bottom: 80px;
-}
-.verifying {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  padding-top: 64px;
-  color: var(--app-text-muted);
-}
-.empty {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding-top: 48px;
-  text-align: center;
-  color: var(--app-text);
-}
-.empty ion-icon {
-  font-size: 56px;
-  color: var(--app-text-muted);
-}
-.empty h2 {
-  margin: 0;
-  font-size: 1.25rem;
-}
-.empty p {
-  margin: 0 0 8px;
-  color: var(--app-text-muted);
-}
-.count {
-  margin: 0 0 8px;
-  color: var(--app-text-muted);
-  font-size: 0.875rem;
-}
-.list {
-  --gp-cell-min: 17rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.order-card {
-  margin: 0;
-  border-radius: 12px;
-}
-.list ion-card { height: 100%; }
-.row {
+.verifying { display: grid; justify-items: center; gap: var(--gp-space-3); padding-top: var(--gp-space-6); color: var(--gp-text-muted); }
+.orders-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--gp-space-3);
+  margin-bottom: var(--gp-space-5);
 }
-.id {
-  color: var(--app-text-muted);
-  font-size: 0.875rem;
+h1 { margin: 0; color: var(--gp-ink); font-size: clamp(1.45rem, 3vw, 2.25rem); line-height: 1.2; font-weight: 750; }
+.orders-heading p { margin: var(--gp-space-1) 0 0; }
+.orders-heading ion-button { margin: 0; }
+.metrics {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+  --gp-grid-gap: var(--gp-space-2);
+  margin-bottom: var(--gp-space-4);
 }
-.client {
-  margin: 8px 0 4px;
-  color: var(--app-text);
-  font-size: 1.125rem;
-  font-weight: 600;
+.metrics :deep(.metric) { padding-inline: clamp(.65rem, 2.5vw, var(--gp-space-4)); }
+.filters { display: grid; gap: var(--gp-space-3); }
+.filters ion-searchbar {
+  padding: 0;
+  --background: var(--gp-canvas);
+  --box-shadow: none;
+  --border-radius: var(--gp-radius-s);
+  --placeholder-opacity: 1;
+  --placeholder-color: var(--gp-text-muted);
+}
+.search-hint { margin: calc(-1 * var(--gp-space-1)) 0 0; font-size: var(--gp-text-xs); }
+.state-filters { display: flex; flex-wrap: wrap; gap: var(--gp-space-2); }
+.state-filters button {
+  min-height: 44px;
+  padding: var(--gp-space-1) var(--gp-space-3);
+  border: 1px solid var(--gp-line);
+  border-radius: 999px;
+  background: var(--gp-surface);
+  color: var(--gp-text);
+  font: 650 var(--gp-text-s) / 1.3 var(--ion-font-family);
+  cursor: pointer;
   overflow-wrap: anywhere;
 }
-.details {
-  color: var(--app-text);
-}
-.amount {
-  font-weight: 600;
-}
-.place {
-  margin: 4px 0 0;
-  color: var(--app-text-muted);
-  overflow-wrap: anywhere;
-}
+.state-filters button:hover { border-color: var(--gp-brand); }
+.state-filters [aria-pressed='true'] { background: var(--gp-accent-soft); color: var(--gp-accent); border-color: var(--gp-accent); }
+summary { display: list-item; width: fit-content; color: var(--gp-brand); cursor: pointer; font-size: var(--gp-text-s); line-height: 1.4; }
+details[open] summary { margin-bottom: var(--gp-space-2); }
+.result-count { margin: var(--gp-space-4) 0 var(--gp-space-2); font-size: var(--gp-text-s); }
+.order-list { --gp-cell-min: 17rem; margin: 0; padding: 0; list-style: none; }
 </style>

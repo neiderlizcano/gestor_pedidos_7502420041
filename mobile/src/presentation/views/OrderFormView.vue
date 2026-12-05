@@ -1,110 +1,117 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, onScopeDispose, watch } from 'vue';
+import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router';
 import {
-  IonBackButton, IonButton, IonButtons, IonCard, IonCardContent, IonContent, IonDatetime, IonHeader, IonIcon, IonInput,
-  IonModal, IonPage, IonSelect, IonSelectOption, IonSpinner, IonTitle, IonToolbar, onIonViewDidLeave,
-  onIonViewWillEnter, useIonRouter,
+  IonBackButton, IonButton, IonButtons, IonContent, IonHeader, IonIcon, IonInput, IonPage, IonSelect,
+  IonSelectOption, IonSpinner, IonTitle, IonToolbar, onIonViewDidLeave, onIonViewWillEnter, useIonRouter,
 } from '@ionic/vue';
-import { alertCircleOutline, calendarOutline, refreshOutline, saveOutline, searchOutline } from 'ionicons/icons';
-import { isIsoDate } from '../../domain/model/order-rules';
+import { alertCircleOutline, refreshOutline, saveOutline, searchOutline } from 'ionicons/icons';
 import type { OrderField } from '../../domain/model/Order';
 import { ORDERS_PATH, orderDetailPath, parseOrderId } from '../auth/navigation';
 import { useSessionAccess } from '../auth/session-state';
 import { useAuth, useOrders } from '../context';
+import DateField from '../design/DateField.vue';
+import EmptyState from '../design/EmptyState.vue';
+import SkeletonRows from '../design/SkeletonRows.vue';
+import { confirmOrderAction } from '../orders/order-dialog';
 import { useOrderFormViewModel } from '../orders/order-form-view-model';
-import { FIELD_LABELS, ORDER_CREATED_MESSAGE, ORDER_UPDATED_MESSAGE, formatDate } from '../orders/order-messages';
+import { FIELD_LABELS, ORDER_CREATED_MESSAGE, ORDER_UPDATED_MESSAGE } from '../orders/order-messages';
 import { setOrderNotice } from '../orders/order-notices';
 
-type DateField = 'fecha' | 'fechaEnvio' | 'fechaEntrega';
+const DATES = ['fecha', 'fechaEnvio', 'fechaEntrega'] as const;
+type DateKey = typeof DATES[number];
 interface TextField {
-  readonly field: Exclude<OrderField, DateField | 'estado'>;
+  readonly field: Exclude<OrderField, DateKey | 'estado'>;
   readonly autocomplete?: string;
   readonly decimal?: boolean;
 }
 
-const COMMERCIAL: readonly TextField[] = [
-  { field: 'cliente', autocomplete: 'name' },
-  { field: 'proveedor', autocomplete: 'organization' },
-  { field: 'valor', decimal: true },
-  { field: 'propina', decimal: true },
+const TEXT_GROUPS: readonly { title: string; fields: readonly TextField[] }[] = [
+  { title: 'Cliente y proveedor', fields: [
+    { field: 'cliente', autocomplete: 'name' }, { field: 'proveedor', autocomplete: 'organization' },
+  ] },
+  { title: 'Ubicación de entrega', fields: [
+    { field: 'pais', autocomplete: 'country-name' }, { field: 'departamento', autocomplete: 'address-level1' },
+    { field: 'ciudad', autocomplete: 'address-level2' }, { field: 'nomenclaturaVivienda', autocomplete: 'street-address' },
+  ] },
+  { title: 'Valor y propina', fields: [{ field: 'valor', decimal: true }, { field: 'propina', decimal: true }] },
 ];
-const ADDRESS: readonly TextField[] = [
-  { field: 'pais', autocomplete: 'country-name' },
-  { field: 'departamento', autocomplete: 'address-level1' },
-  { field: 'ciudad', autocomplete: 'address-level2' },
-  { field: 'nomenclaturaVivienda', autocomplete: 'street-address' },
-];
-const DATES: readonly DateField[] = ['fecha', 'fechaEnvio', 'fechaEntrega'];
 
 const route = useRoute();
 const router = useRouter();
 const ionRouter = useIonRouter();
 const { usable, signingOut } = useSessionAccess(useAuth());
 const {
-  editingId, status, data, creating, visibleErrors, stateOptions, busy, errorMessage, uncertain, canSave,
+  editingId, status, data, creating, visibleErrors, stateOptions, busy, errorMessage, uncertain, canSave, hasUnsavedChanges,
   startCreate, startEdit, touch, set, save, reset,
 } = useOrderFormViewModel(useOrders());
 
-// La misma vista atiende /pedidos/nuevo (sin id) y /pedidos/:id/editar
-const editRoute = (): boolean => route.params.id !== undefined;
+const title = computed(() => creating.value ? 'Nuevo pedido' : `Editar pedido #${editingId.value}`);
+const cancelPath = computed(() => (editingId.value === null ? ORDERS_PATH : orderDetailPath(editingId.value)));
+const disabled = computed(() => busy.value !== null);
+const minimums = computed(() => ({ fecha: null, fechaEnvio: data.fecha, fechaEntrega: data.fechaEnvio }));
+
+let activePath: string | null = null;
+let started = false;
 function start(): void {
-  if (editRoute()) void startEdit(parseOrderId(route.params.id));
+  if (route.params.id !== undefined) void startEdit(parseOrderId(route.params.id));
   else startCreate();
 }
 
-let active = false;
-let started = false;
+let pendingExit: { abort: AbortController; result: Promise<boolean> } | undefined;
+
+function cancelExit(): void {
+  pendingExit?.abort.abort();
+}
+
+function guardExit(to: RouteLocationNormalized): boolean | Promise<boolean> {
+  // La sesión y las acciones de reconciliación tienen prioridad sobre el borrador local.
+  if (!usable.value || to.meta.access === 'guest' || uncertain.value || disabled.value || !hasUnsavedChanges.value) {
+    return true;
+  }
+  if (!pendingExit) {
+    const abort = new AbortController();
+    const result = confirmOrderAction({
+      header: '¿Descartar los cambios?',
+      message: 'Salir del formulario descartará los cambios sin guardar.',
+      buttons: [
+        { text: 'Seguir editando', role: 'cancel' },
+        { text: 'Descartar cambios', role: 'discard' },
+      ],
+    }, 'discard', abort.signal).catch(() => false).finally(() => { pendingExit = undefined; });
+    pendingExit = { abort, result };
+  }
+  return pendingExit.result;
+}
+
+const stopExitGuard = router.beforeEach((to, from) => (
+  from.path === activePath && to.path !== from.path ? guardExit(to) : true
+));
+onScopeDispose(() => {
+  stopExitGuard();
+  cancelExit();
+});
+
 onIonViewWillEnter(() => {
-  active = true;
+  activePath = route.path;
   if (usable.value) {
     started = true;
     start();
   }
 });
 onIonViewDidLeave(() => {
-  active = false;
+  activePath = null;
   started = false;
-  picking.value = null;
+  cancelExit();
   reset();
 });
 watch(usable, (now) => {
-  if (now && active && !started) {
+  if (!now) cancelExit();
+  if (now && activePath && !started) {
     started = true;
     start();
   }
 });
-
-const title = computed(() => (creating.value ? 'Nuevo pedido' : `Editar pedido #${editingId.value ?? ''}`));
-const busyLabel = computed(() =>
-  busy.value === 'load' ? 'Cargando el pedido…' : busy.value === 'save' ? 'Guardando el pedido…' : '',
-);
-const disabled = computed(() => busy.value !== null);
-
-// Selector de fecha en un modal; envío no puede ser anterior al pedido, ni entrega anterior al envío
-const picking = ref<DateField | null>(null);
-const pickerMin = computed(() => {
-  const min = picking.value === 'fechaEnvio' ? data.fecha : picking.value === 'fechaEntrega' ? data.fechaEnvio : '';
-  return isIsoDate(min) ? min : undefined;
-});
-const pickerValue = computed(() => {
-  const value = picking.value ? data[picking.value] : '';
-  return isIsoDate(value) ? value : undefined;
-});
-
-function openPicker(field: DateField): void {
-  if (!disabled.value) picking.value = field;
-}
-function closePicker(): void {
-  if (picking.value) touch(picking.value);
-  picking.value = null;
-}
-function pickDate(value: string | string[] | null | undefined): void {
-  if (!picking.value || typeof value !== 'string') return;
-  // IonDatetime puede incluir la hora: el contrato solo usa yyyy-MM-dd
-  set(picking.value, value.slice(0, 10));
-  closePicker();
-}
 
 async function submit(): Promise<void> {
   const wasCreating = creating.value;
@@ -131,11 +138,7 @@ const inputClass = (field: OrderField) => ({
     <IonHeader>
       <IonToolbar color="primary">
         <IonButtons slot="start">
-          <IonBackButton
-            :default-href="editingId !== null ? orderDetailPath(editingId) : ORDERS_PATH"
-            text="Volver"
-            aria-label="Volver"
-          />
+          <IonBackButton :default-href="cancelPath" text="Volver" aria-label="Volver" />
         </IonButtons>
         <IonTitle size="small">{{ title }}</IonTitle>
       </IonToolbar>
@@ -143,101 +146,99 @@ const inputClass = (field: OrderField) => ({
     <IonContent class="ion-padding">
       <main v-if="!usable" class="gp-layout verifying" aria-busy="true">
         <IonSpinner name="crescent" aria-hidden="true" />
-        <p role="status" aria-live="polite">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
+        <p role="status">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
       </main>
 
-      <main v-else class="gp-layout" :aria-busy="busy !== null">
-        <p class="visually-hidden" role="status" aria-live="polite">{{ busyLabel }}</p>
-
+      <main v-else class="gp-layout">
+        <header class="form-heading">
+          <h1>{{ creating ? 'Registrar un pedido' : 'Datos del pedido' }}</h1>
+          <p class="gp-muted">Completa las fechas, la entrega y la información comercial.</p>
+        </header>
         <div v-if="errorMessage" :class="['app-banner', uncertain ? 'app-banner--warning' : 'app-banner--error']" role="alert">
           <IonIcon :icon="alertCircleOutline" aria-hidden="true" />
           <p>{{ errorMessage }}</p>
         </div>
 
-        <div v-if="status === 'loading'" class="verifying">
-          <IonSpinner name="crescent" aria-hidden="true" />
-          <p>Cargando el pedido…</p>
-        </div>
+        <SkeletonRows v-if="status === 'loading'" :rows="3" label="Cargando el pedido…" />
 
-        <div v-else-if="status === 'notFound'" class="empty">
-          <IonIcon :icon="searchOutline" aria-hidden="true" />
-          <h2>Pedido no encontrado</h2>
+        <EmptyState v-else-if="status === 'notFound'" class="gp-panel" :icon="searchOutline" title="Pedido no encontrado">
           <p>Este pedido no existe o no pertenece a tu cuenta.</p>
-          <IonButton :router-link="ORDERS_PATH" router-direction="root">Ver mis pedidos</IonButton>
-        </div>
+          <template #actions>
+            <IonButton :router-link="ORDERS_PATH" router-direction="root">Ver mis pedidos</IonButton>
+          </template>
+        </EmptyState>
 
-        <IonCard v-else-if="status === 'loadError'" class="form-card">
-          <IonCardContent>
-            <p>No se pudo cargar el pedido para editarlo.</p>
-            <IonButton expand="block" :disabled="busy !== null" @click="start">
-              <IonSpinner v-if="busy === 'load'" slot="start" name="crescent" aria-hidden="true" />
-              <IonIcon v-else slot="start" :icon="refreshOutline" aria-hidden="true" />
+        <EmptyState v-else-if="status === 'loadError'" class="gp-panel" :icon="alertCircleOutline" title="No se pudo cargar el pedido para editarlo">
+          <template #actions>
+            <IonButton :disabled="disabled" @click="start">
+              <IonIcon slot="start" :icon="refreshOutline" aria-hidden="true" />
               Reintentar
             </IonButton>
-          </IonCardContent>
-        </IonCard>
+          </template>
+        </EmptyState>
 
-        <form v-else novalidate @submit.prevent="submit">
-          <!-- Escritura de resultado incierto: se revisa el estado real antes de volver a guardar -->
-          <div v-if="uncertain" class="uncertain-actions">
-            <IonButton v-if="creating" fill="outline" :router-link="ORDERS_PATH" router-direction="root">
-              Ver mis pedidos
-            </IonButton>
-            <IonButton v-else fill="outline" :disabled="busy !== null" @click="start">
+        <form v-else novalidate :aria-busy="disabled" @submit.prevent="submit">
+          <div v-if="uncertain" class="form-actions">
+            <IonButton v-if="creating" fill="outline" :router-link="ORDERS_PATH" router-direction="root">Ver mis pedidos</IonButton>
+            <IonButton v-else fill="outline" :disabled="disabled" @click="start">
               <IonIcon slot="start" :icon="refreshOutline" aria-hidden="true" />
               Recargar pedido
             </IonButton>
           </div>
 
-          <fieldset class="gp-grid form-fields">
-            <legend>Fechas</legend>
-            <div v-for="field in DATES" :key="field" class="date-field">
-              <span :id="`label-${field}`" class="date-label">{{ FIELD_LABELS[field] }}</span>
-              <IonButton
-                expand="block"
-                fill="outline"
-                :class="['date-button', { invalid: visibleErrors[field] }]"
-                :aria-labelledby="`label-${field}`"
-                :aria-describedby="visibleErrors[field] ? `error-${field}` : undefined"
+          <fieldset class="gp-panel">
+            <legend>Fechas del pedido</legend>
+            <div class="gp-grid form-fields">
+              <DateField
+                v-for="field in DATES"
+                :key="field"
+                :label="FIELD_LABELS[field]"
+                :model-value="data[field] || null"
+                :min="minimums[field]"
+                :error="visibleErrors[field]"
                 :disabled="disabled"
-                @click="openPicker(field)"
-              >
-                <IonIcon slot="start" :icon="calendarOutline" aria-hidden="true" />
-                {{ isIsoDate(data[field]) ? formatDate(data[field]) : 'Seleccionar fecha' }}
-              </IonButton>
-              <p v-if="visibleErrors[field]" :id="`error-${field}`" class="field-error">{{ visibleErrors[field] }}</p>
+                @update:model-value="set(field, $event ?? '')"
+                @dismiss="touch(field)"
+              />
             </div>
           </fieldset>
 
-          <fieldset class="gp-grid form-fields">
-            <legend>Datos comerciales</legend>
-            <IonInput
-              v-for="item in COMMERCIAL"
-              :key="item.field"
-              :value="data[item.field]"
-              :label="FIELD_LABELS[item.field]"
-              label-placement="stacked"
-              fill="outline"
-              :inputmode="item.decimal ? 'decimal' : 'text'"
-              :autocomplete="(item.autocomplete as never) ?? 'off'"
-              :class="inputClass(item.field)"
-              :error-text="visibleErrors[item.field] ?? undefined"
-              :helper-text="item.decimal ? 'Hasta 2 decimales, sin separadores de miles.' : undefined"
-              :disabled="disabled"
-              required
-              @ion-input="set(item.field, String($event.detail.value ?? ''))"
-              @ion-blur="touch(item.field)"
-            />
+          <fieldset v-for="group in TEXT_GROUPS" :key="group.title" class="gp-panel">
+            <legend>{{ group.title }}</legend>
+            <div class="gp-grid form-fields">
+              <IonInput
+                v-for="item in group.fields"
+                :key="item.field"
+                :value="data[item.field]"
+                :label="FIELD_LABELS[item.field]"
+                label-placement="stacked"
+                fill="outline"
+                :inputmode="item.decimal ? 'decimal' : 'text'"
+                :autocomplete="(item.autocomplete as never) ?? 'off'"
+                :class="inputClass(item.field)"
+                :error-text="visibleErrors[item.field] ?? undefined"
+                :helper-text="item.decimal ? 'Hasta 2 decimales, sin separadores de miles.' : undefined"
+                :disabled="disabled"
+                required
+                @ion-input="set(item.field, String($event.detail.value ?? ''))"
+                @ion-blur="touch(item.field)"
+              />
+            </div>
+          </fieldset>
+
+          <fieldset class="gp-panel">
+            <legend>Estado</legend>
             <IonSelect
-              v-model="data.estado"
-              label="Estado"
+              :value="data.estado"
+              label="Estado del pedido"
               label-placement="stacked"
               fill="outline"
               interface="action-sheet"
-              placeholder="Seleccione un estado"
+              placeholder="Selecciona un estado"
               cancel-text="Cancelar"
               :class="inputClass('estado')"
               :disabled="disabled"
+              @ion-change="set('estado', String($event.detail.value ?? ''))"
               @ion-dismiss="touch('estado')"
             >
               <IonSelectOption v-for="option in stateOptions" :key="option" :value="option">{{ option }}</IonSelectOption>
@@ -245,134 +246,38 @@ const inputClass = (field: OrderField) => ({
             <p v-if="visibleErrors.estado" class="field-error" role="alert">{{ visibleErrors.estado }}</p>
           </fieldset>
 
-          <fieldset class="gp-grid form-fields">
-            <legend>Dirección de entrega</legend>
-            <IonInput
-              v-for="item in ADDRESS"
-              :key="item.field"
-              v-model="data[item.field]"
-              :label="FIELD_LABELS[item.field]"
-              label-placement="stacked"
-              fill="outline"
-              :autocomplete="(item.autocomplete as never) ?? 'off'"
-              :class="inputClass(item.field)"
-              :error-text="visibleErrors[item.field] ?? undefined"
-              :disabled="disabled"
-              required
-              @ion-blur="touch(item.field)"
-            />
-          </fieldset>
-
-          <IonButton type="submit" expand="block" :disabled="!canSave">
-            <IonSpinner v-if="busy === 'save'" slot="start" name="crescent" aria-hidden="true" />
-            <IonIcon v-else slot="start" :icon="saveOutline" aria-hidden="true" />
-            {{ busy === 'save' ? 'Guardando…' : creating ? 'Crear pedido' : 'Guardar cambios' }}
-          </IonButton>
+          <div class="form-actions">
+            <IonButton color="secondary" type="submit" :disabled="!canSave">
+              <IonSpinner v-if="busy === 'save'" slot="start" name="crescent" aria-hidden="true" />
+              <IonIcon v-else slot="start" :icon="saveOutline" aria-hidden="true" />
+              {{ busy === 'save' ? 'Guardando…' : creating ? 'Crear pedido' : 'Guardar cambios' }}
+            </IonButton>
+            <IonButton fill="outline" :router-link="cancelPath" router-direction="back">Cancelar</IonButton>
+          </div>
+          <p v-if="hasUnsavedChanges && !uncertain" class="draft-status gp-muted" role="status">Cambios sin guardar</p>
         </form>
       </main>
 
-      <IonModal :is-open="picking !== null" class="date-modal" @did-dismiss="closePicker">
-        <IonDatetime
-          v-if="picking"
-          presentation="date"
-          locale="es-CO"
-          :first-day-of-week="1"
-          :value="pickerValue"
-          :min="pickerMin"
-          show-default-buttons
-          done-text="Aceptar"
-          cancel-text="Cancelar"
-          @ion-change="pickDate($event.detail.value)"
-          @ion-cancel="closePicker"
-        >
-          <span slot="title">{{ FIELD_LABELS[picking] }}</span>
-        </IonDatetime>
-      </IonModal>
     </IonContent>
   </IonPage>
 </template>
 
 <style scoped>
-.verifying {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  padding-top: 64px;
-  color: var(--app-text-muted);
+.verifying { display: grid; justify-items: center; gap: var(--gp-space-3); padding-top: var(--gp-space-6); color: var(--gp-text-muted); }
+.form-heading { margin-bottom: var(--gp-space-4); }
+.form-heading h1 { margin: 0; font-size: clamp(1.4rem, 3vw, 2rem); font-weight: 750; color: var(--gp-ink); }
+.form-heading p { margin: var(--gp-space-1) 0 0; }
+form { display: grid; gap: var(--gp-space-4); }
+fieldset { margin: 0; min-inline-size: 0; }
+legend { padding: 0 var(--gp-space-2); color: var(--gp-ink); font-size: var(--gp-text-m); font-weight: 700; }
+.form-fields { --gp-cell-min: 14rem; }
+ion-select::part(text) { white-space: normal; overflow-wrap: anywhere; }
+.field-error { margin: var(--gp-space-2) 0 0; color: var(--app-danger-text); font-size: var(--gp-text-s); }
+.form-actions { display: flex; flex-wrap: wrap; gap: var(--gp-space-2); }
+.draft-status { margin: calc(-1 * var(--gp-space-1)) 0 0; font-size: var(--gp-text-s); }
+ion-button { margin: 0; }
+@media (max-width: 36rem) {
+  .form-fields { grid-template-columns: minmax(0, 1fr); }
+  .form-actions > ion-button { flex: 1 1 100%; }
 }
-.empty {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding-top: 48px;
-  text-align: center;
-  color: var(--app-text);
-}
-.empty ion-icon {
-  font-size: 56px;
-  color: var(--app-text-muted);
-}
-.empty h2 {
-  margin: 0;
-  font-size: 1.25rem;
-}
-.empty p {
-  margin: 0 0 8px;
-  color: var(--app-text-muted);
-}
-.form-card {
-  margin: 0 0 16px;
-  border-radius: 12px;
-}
-form {
-  display: grid;
-  gap: 16px;
-  padding-bottom: 24px;
-}
-.form-fields {
-  --gp-cell-min: 14rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-legend {
-  margin-bottom: 12px;
-  padding: 0;
-  color: var(--app-text-muted);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-.form-fields > .field-error { grid-column: 1 / -1; }
-.date-field {
-  display: grid;
-  gap: 4px;
-}
-.date-label {
-  color: var(--app-text);
-  font-size: 0.875rem;
-}
-.date-button {
-  --color: var(--app-text);
-  text-transform: none;
-  margin: 0;
-}
-.date-button.invalid {
-  --border-color: var(--app-danger-text);
-}
-.field-error {
-  margin: 0;
-  color: var(--app-danger-text);
-  font-size: 0.8125rem;
-}
-.uncertain-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.date-modal {
-  --width: min(100%, 22rem);
-  --height: fit-content;
-  --border-radius: 12px;
-}
-.date-modal ion-datetime { max-inline-size: 100%; }
 </style>

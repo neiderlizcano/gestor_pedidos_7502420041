@@ -1,20 +1,26 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
-  IonAlert, IonBackButton, IonButton, IonButtons, IonCard, IonCardContent, IonCardHeader, IonCardSubtitle, IonCardTitle,
-  IonContent, IonHeader, IonIcon, IonItem, IonLabel, IonList, IonPage, IonRefresher, IonRefresherContent, IonSpinner,
-  IonTitle, IonToolbar, onIonViewDidLeave, onIonViewWillEnter, useIonRouter, type RefresherCustomEvent,
+  IonBackButton, IonButton, IonButtons, IonContent, IonHeader, IonIcon, IonPage, IonRefresher,
+  IonRefresherContent, IonSpinner, IonTitle, IonToolbar, onIonViewDidLeave, onIonViewWillEnter, useIonRouter,
+  type RefresherCustomEvent,
 } from '@ionic/vue';
 import {
-  alertCircleOutline, checkmarkCircleOutline, createOutline, refreshOutline, searchOutline, trashOutline,
+  alertCircleOutline, checkmarkCircleOutline, createOutline, cubeOutline, locationOutline, peopleOutline,
+  refreshOutline, searchOutline, trashOutline, walletOutline,
 } from 'ionicons/icons';
 import { ORDERS_PATH, orderEditPath, parseOrderId } from '../auth/navigation';
 import { useSessionAccess } from '../auth/session-state';
 import { useAuth, useOrders } from '../context';
+import EmptyState from '../design/EmptyState.vue';
+import OrderRouteStrip from '../design/OrderRouteStrip.vue';
+import SkeletonRows from '../design/SkeletonRows.vue';
 import OrderStateBadge from '../orders/OrderStateBadge.vue';
+import { describeOrderMilestones } from '../orders/order-dashboard';
+import { confirmOrderAction } from '../orders/order-dialog';
 import { useOrderDetailViewModel } from '../orders/order-detail-view-model';
-import { ORDER_DELETED_MESSAGE, formatDate, formatMoney } from '../orders/order-messages';
+import { ORDER_DELETED_MESSAGE, formatMoney } from '../orders/order-messages';
 import { setOrderNotice, takeOrderNotice } from '../orders/order-notices';
 
 const route = useRoute();
@@ -22,12 +28,14 @@ const router = useRouter();
 const ionRouter = useIonRouter();
 const { usable, signingOut } = useSessionAccess(useAuth());
 const {
-  id, status, order, busy, errorMessage, uncertain, confirmingDelete, canDelete,
+  id, status, order, busy, errorMessage, uncertain, canDelete,
   load, requestDelete, cancelDelete, confirmDelete, reset,
 } = useOrderDetailViewModel(useOrders());
 const notice = ref<string | null>(null);
+let deleteDialog: AbortController | undefined;
 
 const routeId = (): number | null => parseOrderId(route.params.id);
+const title = computed(() => (id.value !== null ? `Pedido #${id.value}` : 'Pedido'));
 
 let active = false;
 onIonViewWillEnter(() => {
@@ -38,16 +46,14 @@ onIonViewWillEnter(() => {
 onIonViewDidLeave(() => {
   active = false;
   notice.value = null;
+  closeDeleteDialog();
   reset();
 });
+onScopeDispose(closeDeleteDialog);
 watch(usable, (now) => {
+  if (!now) closeDeleteDialog();
   if (now && active && status.value === 'loading' && busy.value === null) void load(routeId());
 });
-
-const busyLabel = computed(() =>
-  busy.value === 'load' ? 'Cargando el pedido…' : busy.value === 'delete' ? 'Eliminando el pedido…' : '',
-);
-const title = computed(() => (id.value !== null ? `Pedido #${id.value}` : 'Pedido'));
 
 async function refresh(event: RefresherCustomEvent): Promise<void> {
   await load();
@@ -61,10 +67,31 @@ async function deleteOrder(): Promise<void> {
   else await router.replace(ORDERS_PATH);
 }
 
-const deleteButtons = [
-  { text: 'Cancelar', role: 'cancel' },
-  { text: 'Eliminar pedido', role: 'destructive', handler: () => void deleteOrder() },
-];
+function closeDeleteDialog(): void {
+  deleteDialog?.abort();
+  deleteDialog = undefined;
+  cancelDelete();
+}
+
+async function askDelete(): Promise<void> {
+  if (deleteDialog || !usable.value || !canDelete.value) return;
+  requestDelete();
+  const abort = new AbortController();
+  deleteDialog = abort;
+  try {
+    const confirmed = await confirmOrderAction({
+      header: '¿Eliminar este pedido?',
+      message: `Se eliminará el pedido #${id.value ?? ''}. Esta acción no se puede deshacer.`,
+      buttons: [
+        { text: 'Cancelar', role: 'cancel' },
+        { text: 'Eliminar pedido', role: 'destructive' },
+      ],
+    }, 'destructive', abort.signal).catch(() => false);
+    if (confirmed && !abort.signal.aborted && usable.value) await deleteOrder();
+  } finally {
+    if (deleteDialog === abort) closeDeleteDialog();
+  }
+}
 </script>
 
 <template>
@@ -89,12 +116,11 @@ const deleteButtons = [
 
       <main v-if="!usable" class="gp-layout verifying" aria-busy="true">
         <IonSpinner name="crescent" aria-hidden="true" />
-        <p role="status" aria-live="polite">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
+        <p role="status">{{ signingOut ? 'Cerrando sesión…' : 'Verificando tu sesión…' }}</p>
       </main>
 
-      <main v-else class="gp-layout gp-layout--wide" :aria-busy="busy !== null">
-        <p class="visually-hidden" role="status" aria-live="polite">{{ busyLabel }}</p>
-
+      <main v-else class="gp-layout gp-layout--wide">
+        <p v-if="busy === 'load' && status === 'ready'" class="visually-hidden" role="status">Actualizando pedido…</p>
         <div v-if="notice" class="app-banner app-banner--info" role="status">
           <IonIcon :icon="checkmarkCircleOutline" aria-hidden="true" />
           <p>{{ notice }}</p>
@@ -104,191 +130,135 @@ const deleteButtons = [
           <p>{{ errorMessage }}</p>
         </div>
 
-        <div v-if="status === 'loading'" class="verifying">
-          <IonSpinner name="crescent" aria-hidden="true" />
-          <p>Cargando el pedido…</p>
-        </div>
+        <SkeletonRows v-if="status === 'loading'" :rows="3" label="Cargando el pedido…" />
 
-        <!-- La API responde igual si no existe o si es de otra cuenta -->
-        <div v-else-if="status === 'notFound'" class="empty">
-          <IonIcon :icon="searchOutline" aria-hidden="true" />
-          <h2>Pedido no encontrado</h2>
+        <EmptyState v-else-if="status === 'notFound'" class="gp-panel" :icon="searchOutline" title="Pedido no encontrado">
           <p>Este pedido no existe o no pertenece a tu cuenta.</p>
-          <IonButton :router-link="ORDERS_PATH" router-direction="root">Ver mis pedidos</IonButton>
-        </div>
+          <template #actions>
+            <IonButton :router-link="ORDERS_PATH" router-direction="root">Ver mis pedidos</IonButton>
+          </template>
+        </EmptyState>
 
-        <IonCard v-else-if="status === 'loadError'" class="order-card">
-          <IonCardContent>
-            <p>No se pudo cargar el pedido.</p>
-            <IonButton expand="block" :disabled="busy !== null" @click="load()">
-              <IonSpinner v-if="busy === 'load'" slot="start" name="crescent" aria-hidden="true" />
-              <IonIcon v-else slot="start" :icon="refreshOutline" aria-hidden="true" />
+        <EmptyState v-else-if="status === 'loadError'" class="gp-panel" :icon="alertCircleOutline" title="No se pudo cargar el pedido">
+          <template #actions>
+            <IonButton :disabled="busy !== null" @click="load()">
+              <IonIcon slot="start" :icon="refreshOutline" aria-hidden="true" />
               Reintentar
             </IonButton>
-          </IonCardContent>
-        </IonCard>
+          </template>
+        </EmptyState>
 
         <template v-else-if="order">
-          <IonCard class="order-card">
-            <IonCardHeader>
-              <IonCardSubtitle>Cliente</IonCardSubtitle>
-              <IonCardTitle class="client">{{ order.cliente }}</IonCardTitle>
-              <div class="state-row">
-                <OrderStateBadge :estado="order.estado" />
-                <span class="amount">{{ formatMoney(order.valor) }}</span>
-              </div>
-            </IonCardHeader>
-            <IonCardContent>
-              <div class="gp-grid detail-sections">
-                <section>
-                  <h3 class="section">Fechas</h3>
-                  <IonList lines="full" class="data">
-                    <IonItem>
-                      <IonLabel><p>Fecha del pedido</p><h2>{{ formatDate(order.fecha) }}</h2></IonLabel>
-                    </IonItem>
-                    <IonItem>
-                      <IonLabel><p>Fecha de envío</p><h2>{{ formatDate(order.fechaEnvio) }}</h2></IonLabel>
-                    </IonItem>
-                    <IonItem>
-                      <IonLabel><p>Fecha de entrega</p><h2>{{ formatDate(order.fechaEntrega) }}</h2></IonLabel>
-                    </IonItem>
-                  </IonList>
-                </section>
+          <header class="detail-heading">
+            <span class="detail-icon"><IonIcon :icon="cubeOutline" aria-hidden="true" /></span>
+            <div>
+              <h1>Pedido #{{ order.id }}</h1>
+              <p>{{ order.cliente }} · {{ order.ciudad }}</p>
+            </div>
+            <OrderStateBadge :estado="order.estado" />
+          </header>
 
-                <section>
-                  <h3 class="section">Comercial</h3>
-                  <IonList lines="full" class="data">
-                    <IonItem>
-                      <IonLabel><p>Proveedor</p><h2>{{ order.proveedor }}</h2></IonLabel>
-                    </IonItem>
-                    <IonItem>
-                      <IonLabel><p>Valor</p><h2>{{ formatMoney(order.valor) }}</h2></IonLabel>
-                    </IonItem>
-                    <IonItem>
-                      <IonLabel><p>Propina</p><h2>{{ formatMoney(order.propina) }}</h2></IonLabel>
-                    </IonItem>
-                  </IonList>
-                </section>
+          <section class="gp-panel tracking" aria-labelledby="tracking-title">
+            <h2 id="tracking-title">Fechas y seguimiento</h2>
+            <OrderRouteStrip
+              :fecha="order.fecha"
+              :fecha-envio="order.fechaEnvio"
+              :fecha-entrega="order.fechaEntrega"
+              :milestones="describeOrderMilestones(order.estado)"
+            />
+            <p class="gp-muted">El estado confirma los hitos. Las fechas registradas sirven de referencia.</p>
+          </section>
 
-                <section>
-                  <h3 class="section">Entrega</h3>
-                  <IonList lines="full" class="data">
-                    <IonItem>
-                      <IonLabel><p>País</p><h2>{{ order.pais }}</h2></IonLabel>
-                    </IonItem>
-                    <IonItem>
-                      <IonLabel><p>Departamento</p><h2>{{ order.departamento }}</h2></IonLabel>
-                    </IonItem>
-                    <IonItem>
-                      <IonLabel><p>Ciudad</p><h2>{{ order.ciudad }}</h2></IonLabel>
-                    </IonItem>
-                    <IonItem>
-                      <IonLabel><p>Nomenclatura de vivienda</p><h2>{{ order.nomenclaturaVivienda }}</h2></IonLabel>
-                    </IonItem>
-                  </IonList>
-                </section>
-              </div>
+          <div class="gp-grid detail-sections">
+            <section class="gp-panel" aria-labelledby="people-title">
+              <h2 id="people-title"><IonIcon :icon="peopleOutline" aria-hidden="true" /> Cliente y proveedor</h2>
+              <dl>
+                <div><dt>Cliente</dt><dd>{{ order.cliente }}</dd></div>
+                <div><dt>Proveedor</dt><dd>{{ order.proveedor }}</dd></div>
+              </dl>
+            </section>
+            <section class="gp-panel" aria-labelledby="address-title">
+              <h2 id="address-title"><IonIcon :icon="locationOutline" aria-hidden="true" /> Ubicación de entrega</h2>
+              <dl>
+                <div><dt>Dirección</dt><dd>{{ order.nomenclaturaVivienda }}</dd></div>
+                <div><dt>Ciudad</dt><dd>{{ order.ciudad }}</dd></div>
+                <div><dt>Departamento</dt><dd>{{ order.departamento }}</dd></div>
+                <div><dt>País</dt><dd>{{ order.pais }}</dd></div>
+              </dl>
+            </section>
+            <section class="gp-panel" aria-labelledby="amount-title">
+              <h2 id="amount-title"><IonIcon :icon="walletOutline" aria-hidden="true" /> Información económica</h2>
+              <dl>
+                <div><dt>Valor del pedido</dt><dd class="gp-num">{{ formatMoney(order.valor) }}</dd></div>
+                <div><dt>Propina</dt><dd class="gp-num">{{ formatMoney(order.propina) }}</dd></div>
+              </dl>
+            </section>
+          </div>
 
-              <div class="gp-grid actions">
-                <IonButton expand="block" :router-link="orderEditPath(order.id)" :disabled="!canDelete">
-                  <IonIcon slot="start" :icon="createOutline" aria-hidden="true" />
-                  Editar pedido
-                </IonButton>
-                <IonButton expand="block" fill="outline" color="danger" :disabled="!canDelete" @click="requestDelete">
-                  <IonSpinner v-if="busy === 'delete'" slot="start" name="crescent" aria-hidden="true" />
-                  <IonIcon v-else slot="start" :icon="trashOutline" aria-hidden="true" />
-                  {{ busy === 'delete' ? 'Eliminando…' : 'Eliminar pedido' }}
-                </IonButton>
-              </div>
-            </IonCardContent>
-          </IonCard>
+          <section class="gp-panel actions" aria-labelledby="actions-title">
+            <h2 id="actions-title">Acciones del pedido</h2>
+            <div>
+              <IonButton color="secondary" :router-link="orderEditPath(order.id)" :disabled="!canDelete">
+                <IonIcon slot="start" :icon="createOutline" aria-hidden="true" />
+                Editar pedido
+              </IonButton>
+              <IonButton fill="outline" color="danger" :disabled="!canDelete" @click="askDelete">
+                <IonSpinner v-if="busy === 'delete'" slot="start" name="crescent" aria-hidden="true" />
+                <IonIcon v-else slot="start" :icon="trashOutline" aria-hidden="true" />
+                {{ busy === 'delete' ? 'Eliminando…' : 'Eliminar pedido' }}
+              </IonButton>
+            </div>
+          </section>
         </template>
       </main>
 
-      <IonAlert
-        :is-open="confirmingDelete"
-        header="¿Eliminar este pedido?"
-        :message="`Se eliminará el pedido #${id ?? ''}. Esta acción no se puede deshacer.`"
-        :buttons="deleteButtons"
-        @did-dismiss="cancelDelete"
-      />
     </IonContent>
   </IonPage>
 </template>
 
 <style scoped>
-.detail-sections { --gp-cell-min: 15rem; }
-.detail-sections ion-label { white-space: normal; }
-.verifying {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  padding-top: 64px;
-  color: var(--app-text-muted);
-}
-.empty {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  padding-top: 48px;
-  text-align: center;
-  color: var(--app-text);
-}
-.empty ion-icon {
-  font-size: 56px;
-  color: var(--app-text-muted);
-}
-.empty h2 {
-  margin: 0;
-  font-size: 1.25rem;
-}
-.empty p {
-  margin: 0 0 8px;
-  color: var(--app-text-muted);
-}
-.order-card {
-  margin: 0 0 16px;
-  border-radius: 12px;
-}
-.client {
-  color: var(--app-text);
-  overflow-wrap: anywhere;
-}
-.state-row {
+.verifying { display: grid; justify-items: center; gap: var(--gp-space-3); padding-top: var(--gp-space-6); color: var(--gp-text-muted); }
+.detail-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 8px;
+  gap: var(--gp-space-3);
+  margin-bottom: var(--gp-space-4);
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border-radius: var(--gp-radius-m);
+  background: var(--gp-toolbar);
+  color: var(--gp-on-toolbar);
 }
-.amount {
-  color: var(--app-text);
-  font-size: 1.125rem;
-  font-weight: 600;
-}
-.section {
-  margin: 8px 0 0;
-  color: var(--app-text-muted);
-  font-size: 0.875rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.data {
-  margin-bottom: 8px;
-}
-.data h2 {
-  overflow-wrap: anywhere;
-}
-.actions {
+.detail-heading > div { min-inline-size: 0; flex: 1 1 12rem; }
+.detail-icon {
+  flex: none;
   display: grid;
-  gap: 8px;
-  margin-top: 16px;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--gp-radius-s);
+  background: #ffffff20;
+  font-size: var(--gp-text-l);
 }
-/* El rojo de Ionic no alcanza 4.5:1 en texto: se usa el tono oscuro de la app */
-ion-button[color='danger'] {
-  --color: var(--app-danger-text);
-  --border-color: var(--app-danger-text);
+h1 { margin: 0; font-size: clamp(1.4rem, 3vw, 2rem); font-weight: 750; }
+.detail-heading p { margin: var(--gp-space-1) 0 0; color: #e0edfa; }
+h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--gp-space-2);
+  margin: 0 0 var(--gp-space-3);
+  color: var(--gp-ink);
+  font-size: var(--gp-text-m);
+  font-weight: 700;
 }
+h2 ion-icon { flex: none; color: var(--gp-accent); }
+.tracking { margin-bottom: var(--gp-space-4); }
+.tracking p { margin: var(--gp-space-3) 0 0; font-size: var(--gp-text-s); }
+.detail-sections { --gp-cell-min: 15rem; }
+dl { display: grid; gap: var(--gp-space-3); margin: 0; }
+dt { color: var(--gp-text-muted); font-size: var(--gp-text-xs); }
+dd { margin: var(--gp-space-1) 0 0; font-weight: 650; color: var(--gp-ink); }
+.actions { margin-top: var(--gp-space-4); }
+.actions > div { display: flex; flex-wrap: wrap; gap: var(--gp-space-2); }
+ion-button[color='danger'] { --color: var(--app-danger-text); --border-color: var(--app-danger-text); }
 </style>

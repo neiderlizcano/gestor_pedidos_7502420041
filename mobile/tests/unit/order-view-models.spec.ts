@@ -54,6 +54,37 @@ const fill = (vm: ReturnType<typeof useOrderFormViewModel>, data: OrderData) => 
 };
 
 describe('lista de pedidos', () => {
+  it('aplica filtros combinados sin modificar los indicadores de los pedidos cargados', async () => {
+    const { orders, useCases } = fakeOrders();
+    const other = { ...ORDER, id: 72, cliente: 'Otro cliente', valor: '30.10', estado: 'En ruta (histórico)' };
+    orders.list.mockResolvedValueOnce([ORDER, other]);
+    const vm = useOrderListViewModel(useCases);
+    await vm.load();
+
+    vm.search.value = 'OTRO';
+    expect(vm.visibleItems.value).toEqual([other]);
+    vm.selectedState.value = 'Pendiente';
+    expect(vm.visibleItems.value).toEqual([]);
+    expect(vm.loaded.value.summary).toMatchObject({ count: 2, valueCents: 15_003_060n });
+    expect(vm.loaded.value.groups.map(({ key }) => key)).toEqual(['Pendiente', 'En ruta (histórico)']);
+    vm.clearFilters();
+    expect(vm.visibleItems.value).toEqual([ORDER, other]);
+    expect(orders.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('borra criterios y resultados al salir de la vista', async () => {
+    const { useCases } = fakeOrders();
+    const vm = useOrderListViewModel(useCases);
+    await vm.load();
+    vm.search.value = '#7';
+    vm.selectedState.value = 'Pendiente';
+    vm.reset();
+    expect(vm.search.value).toBe('');
+    expect(vm.selectedState.value).toBeNull();
+    expect(vm.loaded.value.summary.count).toBe(0);
+    expect(vm.visibleItems.value).toEqual([]);
+  });
+
   it('pasa de cargando a lista', async () => {
     const { useCases } = fakeOrders();
     const vm = useOrderListViewModel(useCases);
@@ -234,6 +265,46 @@ describe('detalle y eliminación', () => {
 });
 
 describe('formulario de pedido', () => {
+  it('distingue cambios reales de la carga, el formato monetario y la edición revertida', async () => {
+    const { orders, useCases } = fakeOrders();
+    const vm = useOrderFormViewModel(useCases, () => TODAY);
+    vm.startCreate();
+    vm.touch('cliente');
+    expect(vm.hasUnsavedChanges.value).toBe(false);
+    vm.set('cliente', 'Otro cliente');
+    expect(vm.hasUnsavedChanges.value).toBe(true);
+    vm.set('cliente', '');
+    vm.set('propina', '0,00');
+    expect(vm.hasUnsavedChanges.value).toBe(false);
+    vm.set('valor', '.');
+    expect(vm.hasUnsavedChanges.value).toBe(true);
+
+    const pending = deferred<Order>();
+    orders.get.mockReturnValueOnce(pending.promise);
+    const loading = vm.startEdit(ORDER.id);
+    expect(vm.hasUnsavedChanges.value).toBe(false);
+    pending.resolve(ORDER);
+    await loading;
+    expect(vm.hasUnsavedChanges.value).toBe(false);
+    vm.set('ciudad', 'Otro destino');
+    expect(vm.hasUnsavedChanges.value).toBe(true);
+    expect(await vm.save()).toEqual(ORDER);
+    expect(vm.hasUnsavedChanges.value).toBe(false);
+  });
+
+  it('conserva el borrador si falla el guardado y lo limpia al recargar', async () => {
+    const { orders, useCases } = fakeOrders();
+    const vm = useOrderFormViewModel(useCases, () => TODAY);
+    await vm.startEdit(ORDER.id);
+    vm.set('valor', '150001');
+    orders.update.mockRejectedValueOnce(new OrderError('TIMEOUT'));
+    expect(await vm.save()).toBeNull();
+    expect(vm.hasUnsavedChanges.value).toBe(true);
+    expect(vm.canSave.value).toBe(false);
+    await vm.startEdit(ORDER.id);
+    expect(vm.hasUnsavedChanges.value).toBe(false);
+  });
+
   it('nuevo: fecha de hoy, propina 0 y catálogo de estados', () => {
     const { useCases } = fakeOrders();
     const vm = useOrderFormViewModel(useCases, () => TODAY);

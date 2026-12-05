@@ -20,7 +20,7 @@ const props = withDefaults(defineProps<{
   disabled?: boolean;
 }>(), { min: null, max: null, clearable: false, placeholder: 'Seleccionar fecha', error: null, disabled: false });
 
-const emit = defineEmits<{ 'update:modelValue': [value: string | null] }>();
+const emit = defineEmits<{ 'update:modelValue': [value: string | null]; dismiss: [] }>();
 
 const id = useId();
 const open = ref(false);
@@ -32,6 +32,11 @@ function pick(value: string | string[] | null | undefined): void {
   if (typeof value === 'string') emit('update:modelValue', value.slice(0, 10));
   open.value = false;
 }
+
+function dismiss(): void {
+  open.value = false;
+  emit('dismiss');
+}
 </script>
 
 <template>
@@ -42,13 +47,13 @@ function pick(value: string | string[] | null | undefined): void {
         expand="block"
         fill="outline"
         :class="['trigger', { empty: !modelValue, invalid: error }]"
-        :aria-labelledby="`${id}-label`"
+        :aria-labelledby="`${id}-label ${id}-value`"
         :aria-describedby="error ? `${id}-error` : undefined"
         :disabled="disabled"
         @click="open = true"
       >
         <IonIcon slot="start" :icon="calendarOutline" aria-hidden="true" />
-        <span class="value">{{ shown }}</span>
+        <span :id="`${id}-value`" class="value">{{ shown }}</span>
       </IonButton>
       <IonButton
         v-if="clearable && modelValue"
@@ -63,7 +68,7 @@ function pick(value: string | string[] | null | undefined): void {
     </div>
     <p v-if="error" :id="`${id}-error`" class="error">{{ error }}</p>
 
-    <IonModal :is-open="open" class="gp-date-modal" @did-dismiss="open = false">
+    <IonModal :is-open="open" class="gp-date-modal" @did-dismiss="dismiss">
       <IonDatetime
         v-if="open"
         presentation="date"

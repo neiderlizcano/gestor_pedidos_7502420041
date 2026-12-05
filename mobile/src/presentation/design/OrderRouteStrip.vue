@@ -1,15 +1,33 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import type { OrderMilestone } from '../orders/order-dashboard';
 import { formatDate } from '../orders/order-messages';
 
-// Recorrido del pedido: pedido → envío → entrega, como en una guía de transporte
-defineProps<{ fecha: string; fechaEnvio: string; fechaEntrega: string }>();
+const props = defineProps<{
+  fecha: string;
+  fechaEnvio: string;
+  fechaEntrega: string;
+  milestones?: readonly [OrderMilestone, OrderMilestone, OrderMilestone];
+}>();
+
+const stops = computed(() => [
+  { label: 'Pedido', date: props.fecha, status: props.milestones?.[0] },
+  { label: 'Envío', date: props.fechaEnvio, status: props.milestones?.[1] },
+  { label: 'Entrega', date: props.fechaEntrega, status: props.milestones?.[2] },
+]);
+const labels: Record<OrderMilestone, string> = {
+  confirmed: 'Confirmado', planned: 'Fecha prevista', unknown: 'Sin confirmar',
+};
 </script>
 
 <template>
-  <ol class="route" aria-label="Fechas del pedido">
-    <li><span class="dot" aria-hidden="true" /><span class="stop">Pedido</span><span class="date gp-num">{{ formatDate(fecha) }}</span></li>
-    <li><span class="dot" aria-hidden="true" /><span class="stop">Envío</span><span class="date gp-num">{{ formatDate(fechaEnvio) }}</span></li>
-    <li><span class="dot end" aria-hidden="true" /><span class="stop">Entrega</span><span class="date gp-num">{{ formatDate(fechaEntrega) }}</span></li>
+  <ol class="route" :aria-label="milestones ? 'Seguimiento del pedido' : 'Fechas del pedido'">
+    <li v-for="stop in stops" :key="stop.label">
+      <span :class="['dot', { end: stop.status === 'confirmed' || (!milestones && stop.label === 'Entrega') }]" aria-hidden="true" />
+      <span class="stop">{{ stop.label }}</span>
+      <span class="date gp-num">{{ formatDate(stop.date) }}</span>
+      <span v-if="stop.status" class="milestone-label">{{ labels[stop.status] }}</span>
+    </li>
   </ol>
 </template>
 
@@ -59,4 +77,5 @@ li {
   font-size: var(--gp-text-s);
   overflow-wrap: anywhere;
 }
+.milestone-label { color: var(--gp-text-muted); font-size: var(--gp-text-xs); overflow-wrap: anywhere; }
 </style>

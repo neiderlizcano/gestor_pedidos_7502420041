@@ -1,6 +1,7 @@
-import { ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import type { OrderUseCases } from '../../application/ports/in/order-use-cases';
 import type { Order } from '../../domain/model/Order';
+import { describeLoadedOrders, searchOrders } from './order-dashboard';
 import { useOperationFlow } from './order-flow';
 import { orderErrorMessage } from './order-messages';
 
@@ -18,6 +19,15 @@ export function useOrderListViewModel(orders: OrderUseCases) {
   const status = ref<OrderListStatus>('loading');
   const items = shallowRef<Order[]>([]);
   const errorMessage = ref<string | null>(null);
+  const search = ref('');
+  const selectedState = ref<string | null>(null);
+  const loaded = computed(() => describeLoadedOrders(items.value));
+  const visibleItems = computed(() => searchOrders(items.value, search.value, selectedState.value));
+
+  function clearFilters(): void {
+    search.value = '';
+    selectedState.value = null;
+  }
 
   async function load(): Promise<void> {
     if (busy.value !== null) return;
@@ -40,7 +50,8 @@ export function useOrderListViewModel(orders: OrderUseCases) {
     status.value = 'loading';
     items.value = [];
     errorMessage.value = null;
+    clearFilters();
   }
 
-  return { status, items, busy, errorMessage, load, reset };
+  return { status, items, busy, errorMessage, search, selectedState, loaded, visibleItems, clearFilters, load, reset };
 }
