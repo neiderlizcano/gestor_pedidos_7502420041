@@ -5,7 +5,7 @@ import {
   IonButton, IonContent, IonIcon, IonInput, IonInputPasswordToggle, IonPage, IonSpinner,
   onIonViewDidLeave, onIonViewWillEnter,
 } from '@ionic/vue';
-import { alertCircleOutline, arrowForwardOutline, informationCircleOutline, lockClosedOutline, mailOutline, pulseOutline } from 'ionicons/icons';
+import { alertCircleOutline, arrowForwardOutline, informationCircleOutline, lockClosedOutline, mailOutline } from 'ionicons/icons';
 import LoginSignature from '../auth/LoginSignature.vue';
 import { unavailableNotice } from '../auth/auth-messages';
 import { useLoginForm } from '../auth/forms';
@@ -141,10 +141,6 @@ async function onSubmit() {
 
             <nav class="login-links" aria-label="Otras opciones">
               <IonButton fill="clear" :router-link="registerLink">¿No tienes cuenta? Crear cuenta</IonButton>
-              <IonButton fill="clear" router-link="/diagnostico">
-                <IonIcon slot="start" :icon="pulseOutline" aria-hidden="true" />
-                Estado del servidor
-              </IonButton>
             </nav>
 
             <!-- Anuncia el envío a lectores de pantalla -->
