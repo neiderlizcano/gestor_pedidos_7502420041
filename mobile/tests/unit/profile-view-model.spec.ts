@@ -37,6 +37,35 @@ function setup(initial: UserProfile | null = PROFILE) {
 }
 
 describe('validación del formulario de perfil', () => {
+  it('detecta cambios efectivos y libera el borrador después de guardar o cancelar', async () => {
+    const { vm } = setup();
+    await vm.load();
+    vm.startEdit();
+    vm.nombre.value = ' Ana ';
+    expect(vm.hasUnsavedChanges.value).toBe(false);
+    vm.nombre.value = 'Ana Demo';
+    expect(vm.hasUnsavedChanges.value).toBe(true);
+    await expect(vm.save()).resolves.toBe(true);
+    expect(vm.hasUnsavedChanges.value).toBe(false);
+    vm.startEdit();
+    vm.username.value = 'otro';
+    vm.cancelEdit();
+    expect(vm.hasUnsavedChanges.value).toBe(false);
+    expect(vm.username.value).toBe('ana');
+  });
+
+  it('conserva el borrador cuando falla el guardado', async () => {
+    const { vm, useCases } = setup();
+    await vm.load();
+    vm.startEdit();
+    vm.username.value = 'perfil_nuevo';
+    useCases.update.mockRejectedValueOnce(new ProfileError('CONFLICT'));
+    await expect(vm.save()).resolves.toBe(false);
+    expect(vm.hasUnsavedChanges.value).toBe(true);
+    expect(vm.username.value).toBe('perfil_nuevo');
+    expect(vm.profile.value?.username).toBe('ana');
+  });
+
   it('exige nombre de usuario y nombre, sin contar espacios', () => {
     expect(validateUsername('')).toBe('Escribe un nombre de usuario.');
     expect(validateUsername('   ')).toBe('Escribe un nombre de usuario.');

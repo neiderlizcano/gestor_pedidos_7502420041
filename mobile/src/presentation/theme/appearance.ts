@@ -4,6 +4,11 @@ export const APPEARANCE_KEY = 'gestor-pedidos.appearance';
 const SYSTEM_DARK = '(prefers-color-scheme: dark)';
 
 export type AppearanceMode = 'light' | 'dark' | 'system';
+export const APPEARANCE_LABELS: Record<AppearanceMode, string> = {
+  light: 'Claro',
+  dark: 'Oscuro',
+  system: 'Sistema',
+};
 
 export interface Appearance {
   readonly mode: Readonly<Ref<AppearanceMode>>;

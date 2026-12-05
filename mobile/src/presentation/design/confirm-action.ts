@@ -1,7 +1,7 @@
 import { alertController } from '@ionic/vue';
 
 /** Cierra la alerta aunque Ionic desmonte la vista que la abrió. */
-export async function confirmOrderAction(
+export async function confirmAction(
   options: Parameters<typeof alertController.create>[0],
   confirmRole: string,
   signal: AbortSignal,

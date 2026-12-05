@@ -13,12 +13,12 @@ import {
 import { ORDERS_PATH, orderEditPath, parseOrderId } from '../auth/navigation';
 import { useSessionAccess } from '../auth/session-state';
 import { useAuth, useOrders } from '../context';
+import { confirmAction } from '../design/confirm-action';
 import EmptyState from '../design/EmptyState.vue';
 import OrderRouteStrip from '../design/OrderRouteStrip.vue';
 import SkeletonRows from '../design/SkeletonRows.vue';
 import OrderStateBadge from '../orders/OrderStateBadge.vue';
 import { describeOrderMilestones } from '../orders/order-dashboard';
-import { confirmOrderAction } from '../orders/order-dialog';
 import { useOrderDetailViewModel } from '../orders/order-detail-view-model';
 import { ORDER_DELETED_MESSAGE, formatMoney } from '../orders/order-messages';
 import { setOrderNotice, takeOrderNotice } from '../orders/order-notices';
@@ -79,7 +79,7 @@ async function askDelete(): Promise<void> {
   const abort = new AbortController();
   deleteDialog = abort;
   try {
-    const confirmed = await confirmOrderAction({
+    const confirmed = await confirmAction({
       header: '¿Eliminar este pedido?',
       message: `Se eliminará el pedido #${id.value ?? ''}. Esta acción no se puede deshacer.`,
       buttons: [

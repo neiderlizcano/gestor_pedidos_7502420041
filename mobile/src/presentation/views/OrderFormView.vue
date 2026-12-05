@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, watch } from 'vue';
-import { useRoute, useRouter, type RouteLocationNormalized } from 'vue-router';
+import { computed, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import {
   IonBackButton, IonButton, IonButtons, IonContent, IonHeader, IonIcon, IonInput, IonPage, IonSelect,
   IonSelectOption, IonSpinner, IonTitle, IonToolbar, onIonViewDidLeave, onIonViewWillEnter, useIonRouter,
@@ -13,7 +13,7 @@ import { useAuth, useOrders } from '../context';
 import DateField from '../design/DateField.vue';
 import EmptyState from '../design/EmptyState.vue';
 import SkeletonRows from '../design/SkeletonRows.vue';
-import { confirmOrderAction } from '../orders/order-dialog';
+import { useDraftExit } from '../design/use-draft-exit';
 import { useOrderFormViewModel } from '../orders/order-form-view-model';
 import { FIELD_LABELS, ORDER_CREATED_MESSAGE, ORDER_UPDATED_MESSAGE } from '../orders/order-messages';
 import { setOrderNotice } from '../orders/order-notices';
@@ -58,39 +58,7 @@ function start(): void {
   else startCreate();
 }
 
-let pendingExit: { abort: AbortController; result: Promise<boolean> } | undefined;
-
-function cancelExit(): void {
-  pendingExit?.abort.abort();
-}
-
-function guardExit(to: RouteLocationNormalized): boolean | Promise<boolean> {
-  // La sesión y las acciones de reconciliación tienen prioridad sobre el borrador local.
-  if (!usable.value || to.meta.access === 'guest' || uncertain.value || disabled.value || !hasUnsavedChanges.value) {
-    return true;
-  }
-  if (!pendingExit) {
-    const abort = new AbortController();
-    const result = confirmOrderAction({
-      header: '¿Descartar los cambios?',
-      message: 'Salir del formulario descartará los cambios sin guardar.',
-      buttons: [
-        { text: 'Seguir editando', role: 'cancel' },
-        { text: 'Descartar cambios', role: 'discard' },
-      ],
-    }, 'discard', abort.signal).catch(() => false).finally(() => { pendingExit = undefined; });
-    pendingExit = { abort, result };
-  }
-  return pendingExit.result;
-}
-
-const stopExitGuard = router.beforeEach((to, from) => (
-  from.path === activePath && to.path !== from.path ? guardExit(to) : true
-));
-onScopeDispose(() => {
-  stopExitGuard();
-  cancelExit();
-});
+useDraftExit(usable, hasUnsavedChanges, () => !uncertain.value && !disabled.value);
 
 onIonViewWillEnter(() => {
   activePath = route.path;
@@ -102,11 +70,9 @@ onIonViewWillEnter(() => {
 onIonViewDidLeave(() => {
   activePath = null;
   started = false;
-  cancelExit();
   reset();
 });
 watch(usable, (now) => {
-  if (!now) cancelExit();
   if (now && activePath && !started) {
     started = true;
     start();

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { confirmOrderAction } from '../../src/presentation/orders/order-dialog';
+import { confirmAction } from '../../src/presentation/design/confirm-action';
 
 const { create } = vi.hoisted(() => ({ create: vi.fn() }));
 vi.mock('@ionic/vue', () => ({ alertController: { create } }));
@@ -16,11 +16,11 @@ function mockAlert() {
   };
 }
 
-describe('diálogos de pedidos', () => {
+describe('diálogos de confirmación', () => {
   it.each(['destructive', 'cancel'])('acepta únicamente el rol de confirmación (%s)', async (role) => {
     const alert = mockAlert();
     create.mockResolvedValueOnce(alert);
-    const result = confirmOrderAction({}, 'destructive', new AbortController().signal);
+    const result = confirmAction({}, 'destructive', new AbortController().signal);
     await Promise.resolve();
     alert.close({ role });
     await expect(result).resolves.toBe(role === 'destructive');
@@ -30,7 +30,7 @@ describe('diálogos de pedidos', () => {
     const alert = mockAlert();
     const abort = new AbortController();
     create.mockResolvedValueOnce(alert);
-    const result = confirmOrderAction({}, 'discard', abort.signal);
+    const result = confirmAction({}, 'discard', abort.signal);
     abort.abort();
     await expect(result).resolves.toBe(false);
     expect(alert.remove).toHaveBeenCalledOnce();
@@ -41,7 +41,7 @@ describe('diálogos de pedidos', () => {
     const alert = mockAlert();
     const abort = new AbortController();
     create.mockResolvedValueOnce(alert);
-    const result = confirmOrderAction({}, 'discard', abort.signal);
+    const result = confirmAction({}, 'discard', abort.signal);
     await Promise.resolve();
     await Promise.resolve();
     abort.abort();

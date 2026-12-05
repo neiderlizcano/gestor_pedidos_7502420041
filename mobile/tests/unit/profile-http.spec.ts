@@ -4,6 +4,7 @@ import { MisconfiguredProfileGateway } from '../../src/adapters/http/Misconfigur
 import { ProfileHttpAdapter, profileErrorFor } from '../../src/adapters/http/ProfileHttpAdapter';
 import { toPerfilSolicitud, toUserProfile } from '../../src/adapters/http/profile-dto';
 import { ProfileError } from '../../src/domain/exceptions/ProfileError';
+import { profileErrorMessage } from '../../src/presentation/profile/profile-messages';
 
 const BASE = 'https://api.fixture.invalid';
 const TOKEN = 'token-de-prueba';
@@ -118,6 +119,13 @@ describe('errores HTTP del perfil', () => {
     expect(await codeOf(fakeServer(404).adapter.update({ username: 'a', nombre: 'b' }, TOKEN))).toBe('NOT_FOUND');
     expect(await codeOf(fakeServer(409, { detail: 'x' }).adapter.deleteAccount(TOKEN))).toBe('CONFLICT');
     expect(await codeOf(fakeServer(503).adapter.deleteAccount(TOKEN))).toBe('UNAVAILABLE');
+  });
+
+  it('un 400 de DELETE se presenta como rechazo de la eliminación y no como un error de campos', async () => {
+    const { requests, adapter } = fakeServer(400, { detail: 'Rechazo de prueba' });
+    const message = await adapter.deleteAccount(TOKEN).catch((error: unknown) => profileErrorMessage(error, 'delete'));
+    expect(message).toBe('El servidor rechazó la solicitud de eliminar tu cuenta.');
+    expect(requests[0]).toMatchObject({ method: 'DELETE', body: undefined });
   });
 
   it('sin conexión → NETWORK; plazo agotado → TIMEOUT', async () => {

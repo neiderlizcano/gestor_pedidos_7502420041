@@ -26,6 +26,7 @@ const BY_OPERATION: Partial<Record<ProfileOperation, Partial<Record<ProfileError
     NOT_FOUND: 'Tu perfil ya no existe. Puedes crearlo de nuevo.',
   },
   delete: {
+    INVALID_DATA: 'El servidor rechazó la solicitud de eliminar tu cuenta.',
     CONFLICT: 'No se pudo eliminar la cuenta en este momento. Inténtalo de nuevo más tarde.',
   },
 };
@@ -43,6 +44,8 @@ export const UNCERTAIN_DELETE_MESSAGE =
 
 export const PROFILE_CREATED_MESSAGE = 'Perfil creado.';
 export const PROFILE_UPDATED_MESSAGE = 'Cambios guardados.';
+export const ACCOUNT_DELETION_WARNING =
+  'Se eliminarán tu cuenta, tu perfil y todos tus pedidos. Esta acción no se puede deshacer.';
 export const ACCOUNT_DELETED_NOTICE = 'Tu cuenta se eliminó junto con tu perfil y tus pedidos.';
 export const ACCOUNT_DELETED_LOCAL_SESSION_FAILED_NOTICE =
   'Tu cuenta se eliminó, pero no se pudo confirmar el cierre de la sesión en este dispositivo. Cierra la aplicación y vuelve a abrirla.';

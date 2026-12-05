@@ -3,17 +3,17 @@ import { inject } from 'vue';
 import { IonBackButton, IonButtons, IonContent, IonHeader, IonIcon, IonPage, IonTitle, IonToolbar } from '@ionic/vue';
 import { checkmarkCircle, contrastOutline, moonOutline, sunnyOutline } from 'ionicons/icons';
 import { PROFILE_PATH } from '../auth/navigation';
-import { APPEARANCE, type AppearanceMode } from '../theme/appearance';
+import { APPEARANCE, APPEARANCE_LABELS, type AppearanceMode } from '../theme/appearance';
 
 const appearance = inject(APPEARANCE);
 if (!appearance) throw new Error('Falta configurar la apariencia.');
 const { mode, setMode } = appearance;
 
 const options = [
-  { value: 'light', label: 'Claro', icon: sunnyOutline },
-  { value: 'dark', label: 'Oscuro', icon: moonOutline },
-  { value: 'system', label: 'Sistema', description: 'Sigue la apariencia del dispositivo', icon: contrastOutline },
-] as const satisfies readonly { value: AppearanceMode; label: string; description?: string; icon: string }[];
+  { value: 'light', icon: sunnyOutline },
+  { value: 'dark', icon: moonOutline },
+  { value: 'system', description: 'Sigue la apariencia del dispositivo.', icon: contrastOutline },
+] as const satisfies readonly { value: AppearanceMode; description?: string; icon: string }[];
 </script>
 
 <template>
@@ -27,9 +27,9 @@ const options = [
       </IonToolbar>
     </IonHeader>
     <IonContent class="ion-padding">
-      <main class="gp-page gp-layout--compact">
-        <fieldset class="theme-options">
-          <legend class="gp-section-title">Tema</legend>
+      <main class="gp-layout gp-layout--compact gp-panel theme-panel">
+        <h1 id="theme-heading" class="gp-section-title">Tema de la aplicación</h1>
+        <fieldset class="theme-options" aria-labelledby="theme-heading">
           <label v-for="option in options" :key="option.value" class="theme-option">
             <input
               class="visually-hidden"
@@ -42,7 +42,7 @@ const options = [
             <span class="option-content">
               <span class="option-icon"><IonIcon :icon="option.icon" aria-hidden="true" /></span>
               <span class="option-name">
-                <strong>{{ option.label }}</strong>
+                <strong>{{ APPEARANCE_LABELS[option.value] }}</strong>
                 <small v-if="'description' in option">{{ option.description }}</small>
               </span>
               <IonIcon v-if="mode === option.value" class="selected-icon" :icon="checkmarkCircle" aria-hidden="true" />
@@ -57,14 +57,14 @@ const options = [
 
 <style scoped>
 .theme-options { display: grid; gap: var(--gp-space-2); min-inline-size: 0; margin: 0; padding: 0; border: 0; }
-legend { padding: 0; }
+.theme-panel h1 { margin: 0 0 var(--gp-space-4); }
 .theme-option { cursor: pointer; }
 .option-content {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--gp-space-3);
-  min-height: 62px;
+  min-block-size: 3.875rem;
   padding: var(--gp-space-2) var(--gp-space-3);
   color: var(--gp-ink);
   background: var(--gp-surface);

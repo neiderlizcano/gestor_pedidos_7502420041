@@ -56,6 +56,10 @@ export function useProfileViewModel(profileUseCases: ProfileUseCases) {
   }));
   const canWrite = computed(() => busy.value === null && !uncertain.value && deletion.value === null);
   const creating = computed(() => editing.value && profile.value === null);
+  const hasUnsavedChanges = computed(() => editing.value && (
+    username.value.trim() !== (profile.value?.username.trim() ?? '') ||
+    nombre.value.trim() !== (profile.value?.nombre.trim() ?? '')
+  ));
 
   function fillFields(source: UserProfile | null): void {
     username.value = source?.username ?? '';
@@ -202,7 +206,7 @@ export function useProfileViewModel(profileUseCases: ProfileUseCases) {
   }
 
   return {
-    status, profile, editing, creating, username, nombre, visibleErrors, busy, errorMessage, successMessage,
+    status, profile, editing, creating, hasUnsavedChanges, username, nombre, visibleErrors, busy, errorMessage, successMessage,
     uncertain, canWrite, confirmingDelete, deletion,
     load, startEdit, cancelEdit, touch, save, requestDelete, cancelDelete, confirmDelete, reset,
   };

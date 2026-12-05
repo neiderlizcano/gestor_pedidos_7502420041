@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import {
-  IonBackButton, IonButton, IonButtons, IonCard, IonCardContent, IonCardHeader, IonCardSubtitle, IonCardTitle,
-  IonContent, IonHeader, IonIcon, IonPage, IonSpinner, IonTitle, IonToolbar,
+  IonBackButton, IonButton, IonButtons, IonContent, IonHeader, IonIcon, IonPage, IonSpinner, IonTitle, IonToolbar,
 } from '@ionic/vue';
 import {
   alertCircleOutline, checkmarkCircleOutline, closeCircleOutline, informationCircleOutline, refreshOutline,
@@ -57,13 +56,10 @@ onMounted(refresh);
     </IonHeader>
     <IonContent class="ion-padding">
       <main class="gp-layout gp-layout--compact">
-        <h1 class="welcome">Estado del servidor</h1>
-        <p class="lead">Comprueba la conexión con el backend. Disponible sin iniciar sesión.</p>
-
-        <IonCard>
-          <IonCardHeader>
-            <IonCardSubtitle class="subtitle">Estado del servidor</IonCardSubtitle>
-            <IonCardTitle :class="['state', message ? `tone-${message.tone}` : '']">
+        <section class="gp-panel health" aria-labelledby="health-heading">
+          <h1 id="health-heading" class="gp-section-title">Conexión con el servidor</h1>
+          <div class="result">
+            <h2 :class="['state', !loading && message ? `tone-${message.tone}` : '']">
               <template v-if="loading">
                 <IonSpinner name="dots" aria-hidden="true" />
                 <span class="state-text">Comprobando…</span>
@@ -73,9 +69,7 @@ onMounted(refresh);
                 <span class="state-text">{{ message.title }}</span>
               </template>
               <span v-else class="state-text">Sin consultar</span>
-            </IonCardTitle>
-          </IonCardHeader>
-          <IonCardContent>
+            </h2>
             <template v-if="status && message && !loading">
               <p class="detail">{{ message.detail }}</p>
               <p class="meta">
@@ -83,12 +77,12 @@ onMounted(refresh);
                 Consultado a las {{ status.checkedAt.toLocaleTimeString('es-CO') }}
               </p>
             </template>
-            <IonButton expand="block" :disabled="loading" @click="refresh">
-              <IonIcon slot="start" :icon="refreshOutline" aria-hidden="true" />
-              Volver a comprobar
-            </IonButton>
-          </IonCardContent>
-        </IonCard>
+          </div>
+          <IonButton fill="outline" :disabled="loading" @click="refresh">
+            <IonIcon slot="start" :icon="refreshOutline" aria-hidden="true" />
+            Volver a comprobar
+          </IonButton>
+        </section>
 
         <!-- Región viva: anuncia el resultado sin mover el foco -->
         <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{{ announcement }}</p>
@@ -98,11 +92,19 @@ onMounted(refresh);
 </template>
 
 <style scoped>
-.welcome { margin: 8px 0 4px; font-weight: 700; color: var(--app-text); }
-.lead, .detail { color: var(--app-text); margin-top: 0; }
-.subtitle, .meta { color: var(--app-text-muted); }
-.meta { font-size: 0.875rem; }
-.state { display: flex; align-items: center; gap: 8px; color: var(--app-text); }
+.health, .result { display: grid; gap: var(--gp-space-3); }
+.health :is(h1, h2, p) { margin: 0; }
+.result {
+  padding: var(--gp-space-3);
+  background: var(--gp-canvas);
+  border: 1px solid var(--gp-line);
+  border-radius: var(--gp-radius-s);
+}
+.meta { color: var(--gp-text-muted); font-size: var(--gp-text-s); }
+.state { display: flex; align-items: center; gap: var(--gp-space-2); color: var(--gp-ink); font-size: var(--gp-text-m); }
+.state :is(ion-icon, ion-spinner) { flex-shrink: 0; }
+.health ion-button { justify-self: start; margin: 0; max-inline-size: 100%; }
+.health ion-button::part(native) { white-space: normal; }
 .tone-success { color: var(--app-success-text); }
 .tone-warning { color: var(--app-warning-text); }
 .tone-danger { color: var(--app-danger-text); }
