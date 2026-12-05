@@ -16,7 +16,7 @@ vi.mock('@ionic/vue', async () => {
 describe('selector de apariencia', () => {
   it.each<AppearanceMode>(['light', 'dark', 'system'])('presenta la preferencia %s con radios nativos', async (mode) => {
     const html = await renderToString(createSSRApp(AppearanceView).provide(APPEARANCE, {
-      mode: shallowRef(mode), setMode: vi.fn(), dispose: vi.fn(),
+      mode: shallowRef(mode), saving: shallowRef(false), saveFailed: shallowRef(false), setMode: vi.fn(), dispose: vi.fn(),
     }));
     expect(html).toContain('aria-labelledby="theme-heading"');
     expect(html).toContain('Claro');

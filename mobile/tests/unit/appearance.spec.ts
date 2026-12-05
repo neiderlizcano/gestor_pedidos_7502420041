@@ -72,7 +72,7 @@ describe('apariencia local', () => {
     expect(createAppearance(browser, { classList }).mode.value).toBe('system');
   });
 
-  it('ignora preferencias desconocidas y aplica el cambio si el almacenamiento falla', () => {
+  it('ignora preferencias desconocidas y aplica el cambio web si el almacenamiento falla', async () => {
     const { browser, classList, stored } = device();
     stored.set(APPEARANCE_KEY, 'invalid');
     expect(createAppearance(browser, { classList }).mode.value).toBe('system');
@@ -83,8 +83,56 @@ describe('apariencia local', () => {
     };
     const appearance = createAppearance(restricted, { classList });
     expect(appearance.mode.value).toBe('system');
-    expect(() => appearance.setMode('dark')).not.toThrow();
+    await expect(appearance.setMode('dark')).resolves.toBeUndefined();
     expect(appearance.mode.value).toBe('dark');
     expect(classList.toggle).toHaveBeenLastCalledWith('ion-palette-dark', true);
+  });
+
+  it('aplica el tema Android después de recibir confirmación y evita una segunda escritura simultánea', async () => {
+    const { browser, classList, stored } = device();
+    let confirm!: () => void;
+    const save = vi.fn(() => new Promise<void>((resolve) => { confirm = resolve; }));
+    const appearance = createAppearance(browser, { classList }, undefined, { initialMode: 'light', save });
+
+    const pending = appearance.setMode('dark');
+    expect(appearance.saving.value).toBe(true);
+    expect(appearance.mode.value).toBe('light');
+    expect(classList.toggle).toHaveBeenLastCalledWith('ion-palette-dark', false);
+    await appearance.setMode('system');
+    expect(save).toHaveBeenCalledExactlyOnceWith('dark');
+    confirm();
+    await pending;
+    expect(appearance.saving.value).toBe(false);
+    expect(appearance.mode.value).toBe('dark');
+    expect(classList.toggle).toHaveBeenLastCalledWith('ion-palette-dark', true);
+    expect(stored.size).toBe(0);
+  });
+
+  it('conserva el tema anterior y permite reintentar si Android no confirma el guardado', async () => {
+    const { browser, classList } = device();
+    const save = vi.fn().mockRejectedValueOnce(new Error('Falló escritura')).mockResolvedValueOnce(undefined);
+    const appearance = createAppearance(browser, { classList }, undefined, { initialMode: 'light', save });
+    await appearance.setMode('dark');
+    expect(appearance.mode.value).toBe('light');
+    expect(appearance.saving.value).toBe(false);
+    expect(appearance.saveFailed.value).toBe(true);
+    await appearance.setMode('dark');
+    expect(appearance.mode.value).toBe('dark');
+    expect(appearance.saveFailed.value).toBe(false);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('usa la preferencia anterior hasta que exista un valor Android y da prioridad a Sistema persistido', () => {
+    const { browser, classList, stored } = device();
+    const save = vi.fn();
+    stored.set(APPEARANCE_KEY, 'dark');
+    const legacy = createAppearance(browser, { classList }, undefined, { save });
+    expect(legacy.mode.value).toBe('dark');
+    expect(save).not.toHaveBeenCalled();
+    legacy.dispose();
+
+    const native = createAppearance(browser, { classList }, undefined, { initialMode: 'system', save });
+    expect(native.mode.value).toBe('system');
+    expect(classList.toggle).toHaveBeenLastCalledWith('ion-palette-dark', false);
   });
 });

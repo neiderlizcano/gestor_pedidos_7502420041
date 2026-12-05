@@ -7,7 +7,14 @@ import { APPEARANCE, APPEARANCE_LABELS, type AppearanceMode } from '../theme/app
 
 const appearance = inject(APPEARANCE);
 if (!appearance) throw new Error('Falta configurar la apariencia.');
-const { mode, setMode } = appearance;
+const { mode, saving, saveFailed, setMode } = appearance;
+
+function chooseMode(event: Event, next: AppearanceMode): void {
+  const input = event.currentTarget as HTMLInputElement;
+  const confirmed = input.closest('fieldset')?.querySelector<HTMLInputElement>(`input[value="${mode.value}"]`);
+  if (confirmed) confirmed.checked = true;
+  void setMode(next);
+}
 
 const options = [
   { value: 'light', icon: sunnyOutline },
@@ -29,7 +36,7 @@ const options = [
     <IonContent class="ion-padding">
       <main class="gp-layout gp-layout--compact gp-panel theme-panel">
         <h1 id="theme-heading" class="gp-section-title">Tema de la aplicación</h1>
-        <fieldset class="theme-options" aria-labelledby="theme-heading">
+        <fieldset class="theme-options" aria-labelledby="theme-heading" :disabled="saving" :aria-busy="saving">
           <label v-for="option in options" :key="option.value" class="theme-option">
             <input
               class="visually-hidden"
@@ -37,7 +44,7 @@ const options = [
               type="radio"
               :value="option.value"
               :checked="mode === option.value"
-              @change="setMode(option.value)"
+              @change="chooseMode($event, option.value)"
             >
             <span class="option-content">
               <span class="option-icon"><IonIcon :icon="option.icon" aria-hidden="true" /></span>
@@ -50,6 +57,8 @@ const options = [
             </span>
           </label>
         </fieldset>
+        <p v-if="saving" class="visually-hidden" role="status">Guardando apariencia…</p>
+        <p v-if="saveFailed" class="gp-muted" role="alert">No se pudo guardar la apariencia. Inténtalo de nuevo.</p>
       </main>
     </IonContent>
   </IonPage>

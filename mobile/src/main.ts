@@ -16,33 +16,42 @@ import { profileUseCases } from './bootstrap/profile-container';
 import { orderUseCases } from './bootstrap/order-container';
 import { reportUseCases } from './bootstrap/report-container';
 import { isAuthError } from './domain/exceptions/AuthError';
+import { getAndroidAppearance } from './presentation/theme/android-appearance';
 import { APPEARANCE, createAppearance } from './presentation/theme/appearance';
 import './presentation/design/tokens.css';
 import './presentation/theme/variables.css';
 import './presentation/theme/responsive.css';
 
-const appearance = createAppearance(window, document.documentElement, (dark) => {
+function syncSystemBars(dark: boolean): void {
   if (Capacitor.isNativePlatform()) {
     void SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => undefined);
   }
-});
-const router = createAppRouter(authUseCases);
-const app = createApp(App)
-  .provide(APPEARANCE, appearance)
-  .provide(USE_CASES, useCases)
-  .provide(AUTH_USE_CASES, authUseCases)
-  .provide(PASSWORD_RECOVERY_USE_CASES, passwordRecoveryUseCases)
-  .provide(PROFILE_USE_CASES, profileUseCases)
-  .provide(ORDER_USE_CASES, orderUseCases)
-  .provide(REPORT_USE_CASES, reportUseCases)
-  .use(IonicVue, { mode: 'md', animated: !window.matchMedia('(prefers-reduced-motion: reduce)').matches })
-  .use(router);
-app.onUnmount(appearance.dispose);
+}
 
-// Recupera la sesión guardada; las guardas esperan a que termine. Solo se registra el código
-void authUseCases.initialize().catch((error: unknown) => {
-  console.warn('Sesión no recuperada:', isAuthError(error) ? error.code : 'UNKNOWN');
-});
+async function mountApp(): Promise<void> {
+  const persistence = await getAndroidAppearance();
+  const appearance = createAppearance(window, document.documentElement, syncSystemBars, persistence);
+  const router = createAppRouter(authUseCases);
+  const app = createApp(App)
+    .provide(APPEARANCE, appearance)
+    .provide(USE_CASES, useCases)
+    .provide(AUTH_USE_CASES, authUseCases)
+    .provide(PASSWORD_RECOVERY_USE_CASES, passwordRecoveryUseCases)
+    .provide(PROFILE_USE_CASES, profileUseCases)
+    .provide(ORDER_USE_CASES, orderUseCases)
+    .provide(REPORT_USE_CASES, reportUseCases)
+    .use(IonicVue, { mode: 'md', animated: !window.matchMedia('(prefers-reduced-motion: reduce)').matches })
+    .use(router);
+  app.onUnmount(appearance.dispose);
 
-// Mientras tanto, index.html muestra un indicador de carga dentro de #app
-void router.isReady().then(() => app.mount('#app'));
+  // Recupera la sesión guardada; las guardas esperan a que termine. Solo se registra el código
+  void authUseCases.initialize().catch((error: unknown) => {
+    console.warn('Sesión no recuperada:', isAuthError(error) ? error.code : 'UNKNOWN');
+  });
+
+  // Mientras tanto, index.html muestra un indicador de carga dentro de #app
+  await router.isReady();
+  app.mount('#app');
+}
+
+void mountApp();
