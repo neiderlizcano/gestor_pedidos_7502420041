@@ -30,4 +30,3 @@ La aplicación está desarrollada con Ionic Vue, TypeScript y Capacitor. Se comu
 
 - [Descargar GestorPedidos_Unidad4.apk](https://github.com/neiderlizcano/gestor_pedidos_7502420041/releases/download/v4.0.0/GestorPedidos_Unidad4.apk). Requiere Android 7.0 o posterior.
 - **Compilación desde el código fuente.** [Guía de instalación y compilación](docs/COMPILACION_UNIDAD_4.md).
-- **Video demostrativo.** Enlace pendiente.
