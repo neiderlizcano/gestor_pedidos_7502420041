@@ -21,9 +21,9 @@ const email = computed(() =>
 );
 
 const shortcuts = [
-  { path: ORDERS_PATH, title: 'Mis pedidos', description: 'Consulta y actualiza tus pedidos.', icon: receiptOutline },
-  { path: REPORTS_PATH, title: 'Reportes', description: 'Filtra pedidos y consulta tu perfil.', icon: statsChartOutline },
-  { path: PROFILE_PATH, title: 'Mi perfil', description: 'Gestiona tus datos y la apariencia.', icon: idCardOutline },
+  { path: ORDERS_PATH, title: 'Mis pedidos', icon: receiptOutline },
+  { path: REPORTS_PATH, title: 'Reportes', icon: statsChartOutline },
+  { path: PROFILE_PATH, title: 'Mi perfil', icon: idCardOutline },
 ] as const;
 </script>
 
@@ -47,8 +47,7 @@ const shortcuts = [
       <main v-else class="gp-layout gp-layout--wide">
         <section class="home-hero" aria-labelledby="home-title">
           <div>
-            <h1 id="home-title">Gestiona tus pedidos</h1>
-            <p>Registra un pedido y consulta su recorrido desde un solo lugar.</p>
+            <h1 id="home-title">¡Hola!</h1>
             <IonButton color="secondary" :router-link="NEW_ORDER_PATH">
               <IonIcon slot="start" :icon="addOutline" aria-hidden="true" />
               Nuevo pedido
@@ -62,10 +61,7 @@ const shortcuts = [
           <div class="gp-grid shortcuts">
             <RouterLink v-for="item in shortcuts" :key="item.path" :to="item.path" class="gp-panel shortcut">
               <span class="shortcut-icon"><IonIcon :icon="item.icon" aria-hidden="true" /></span>
-              <span class="shortcut-label">
-                <strong>{{ item.title }}</strong>
-                <span>{{ item.description }}</span>
-              </span>
+              <strong>{{ item.title }}</strong>
               <IonIcon class="shortcut-arrow" :icon="arrowForwardOutline" aria-hidden="true" />
             </RouterLink>
           </div>
@@ -82,7 +78,7 @@ const shortcuts = [
           <div class="account-actions">
             <IonButton fill="clear" router-link="/diagnostico">
               <IonIcon slot="start" :icon="pulseOutline" aria-hidden="true" />
-              Estado del servidor
+              Diagnóstico
             </IonButton>
             <IonButton fill="outline" color="danger" :disabled="signingOut" @click="signOut">
               <IonSpinner v-if="signingOut" slot="start" name="crescent" aria-hidden="true" />
@@ -114,8 +110,7 @@ const shortcuts = [
   color: var(--gp-on-toolbar);
 }
 .home-hero h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.7rem); font-weight: 750; line-height: 1.12; }
-.home-hero p { max-width: 45ch; margin: var(--gp-space-2) 0 var(--gp-space-4); color: #e0edfa; line-height: 1.45; }
-.home-hero ion-button { margin: 0; }
+.home-hero ion-button { margin: var(--gp-space-4) 0 0; }
 .hero-icon { display: none; color: #b8d2e9; }
 @media (min-width: 38rem) {
   .hero-icon { display: block; flex: none; font-size: clamp(4rem, 10vw, 8rem); }
@@ -141,8 +136,6 @@ const shortcuts = [
   background: var(--gp-accent-soft);
   font-size: var(--gp-text-l);
 }
-.shortcut-label { display: grid; gap: var(--gp-space-1); }
-.shortcut-label span { color: var(--gp-text-muted); font-size: var(--gp-text-s); line-height: 1.35; }
 .shortcut-arrow { color: var(--gp-brand); }
 .account {
   display: flex;

@@ -36,8 +36,8 @@ const emit = defineEmits<{ select: [key: string | null]; metric: [metric: Report
 
 const scope = computed(() =>
   props.complete
-    ? `Indicadores sobre ${props.loaded === 1 ? 'el único pedido' : `los ${countLabel(props.loaded)}`} que cumplen el filtro.`
-    : `Indicadores sobre los ${countLabel(props.loaded)} cargados. Hay más resultados: carga más para incluirlos.`,
+    ? `Indicadores de ${countLabel(props.loaded)}.`
+    : `Indicadores de ${countLabel(props.loaded)}. Carga más para incluir los demás resultados.`,
 );
 
 const bars = computed<BarItem[]>(() =>
@@ -50,7 +50,7 @@ const bars = computed<BarItem[]>(() =>
 );
 
 const shownLabel = computed(() =>
-  props.selected === null ? null : `Mostrando ${countLabel(props.items.length)} de «${props.selected}».`,
+  props.selected === null ? null : `${countLabel(props.items.length)} en «${props.selected}».`,
 );
 </script>
 

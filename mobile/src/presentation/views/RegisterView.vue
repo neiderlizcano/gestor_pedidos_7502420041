@@ -51,8 +51,8 @@ watch(pendingEmail, async (value) => {
             <IonIcon :icon="mailOutline" class="pending-icon" aria-hidden="true" />
             <h1 ref="pendingTitle" tabindex="-1">Revisa tu correo</h1>
             <p>
-              Si el correo <strong>{{ pendingEmail }}</strong> puede registrarse, recibirás un enlace para confirmar la
-              cuenta. Ábrelo y después inicia sesión. Si ya tenías una cuenta, inicia sesión directamente.
+              Si puedes registrar <strong>{{ pendingEmail }}</strong>, recibirás un enlace para confirmar la cuenta.
+              Si ya tienes una cuenta, inicia sesión.
             </p>
             <p class="muted">Si no lo ves en unos minutos, revisa la carpeta de correo no deseado.</p>
             <IonButton expand="block" :router-link="loginLink">Ir a iniciar sesión</IonButton>
@@ -65,7 +65,7 @@ watch(pendingEmail, async (value) => {
 
           <div v-if="misconfigured" class="app-banner app-banner--warning" role="status">
             <IonIcon :icon="alertCircleOutline" aria-hidden="true" />
-            <p>La autenticación no está configurada en esta versión de la app.</p>
+            <p>Esta versión de la app no permite crear cuentas.</p>
           </div>
 
           <IonCard class="auth-card">

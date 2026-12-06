@@ -37,7 +37,7 @@ export function unavailableNotice(reason: AuthErrorCode): UnavailableNotice {
       return { message: 'No pudimos comprobar tu sesión por falta de conexión.', canRetry: true };
     case 'TIMEOUT':
       return {
-        message: 'La comprobación de tu sesión tardó demasiado. El diagnóstico del servidor sigue disponible.',
+        message: 'No pudimos comprobar tu sesión a tiempo. Pulsa Reintentar.',
         canRetry: true,
       };
     case 'SESSION_EXPIRED':
@@ -50,7 +50,7 @@ export function unavailableNotice(reason: AuthErrorCode): UnavailableNotice {
       };
     case 'MISCONFIGURED':
       return {
-        message: 'La autenticación no está configurada en esta versión de la app. El diagnóstico del servidor sigue disponible.',
+        message: 'Esta versión de la app no permite iniciar sesión.',
         canRetry: false,
       };
     default:
@@ -92,7 +92,7 @@ export const RECOVERY_CODE_SENT_MESSAGE =
  * se aplicó ni que no.
  */
 export const RECOVERY_UNCERTAIN_MESSAGE =
-  'No pudimos confirmar si tu contraseña se cambió, y no lo volvimos a intentar. Prueba a iniciar sesión con la nueva contraseña; si no funciona, empieza una recuperación nueva.';
+  'No pudimos confirmar el cambio de contraseña. Prueba a iniciar sesión con la nueva. Si no funciona, solicita otro código.';
 
 export function recoveryErrorMessage(code: AuthErrorCode): string {
   // Límite real del servicio (independiente de la espera local de 60 segundos)

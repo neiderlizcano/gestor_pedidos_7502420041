@@ -19,9 +19,9 @@ describe('describeHealth', () => {
     }
   });
 
-  it('añade el código HTTP a los fallos', () => {
-    expect(describeHealth({ state: 'UNAVAILABLE', httpStatus: 503 }).title).toBe('Servicio no disponible (HTTP 503)');
-    expect(describeHealth({ state: 'NOT_FOUND', httpStatus: 404 }).title).toBe('Ruta no encontrada (HTTP 404)');
+  it('explica los fallos sin mostrar códigos técnicos', () => {
+    expect(describeHealth({ state: 'UNAVAILABLE', httpStatus: 503 }).title).toBe('Servicio no disponible');
+    expect(describeHealth({ state: 'NOT_FOUND', httpStatus: 404 }).title).toBe('Diagnóstico no disponible');
     expect(describeHealth({ state: 'UP', httpStatus: 200 }).title).toBe('Disponible');
   });
 });

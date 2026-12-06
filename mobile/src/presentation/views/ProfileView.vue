@@ -123,7 +123,10 @@ async function askDelete(): Promise<void> {
     if (!result) return;
     // El cierre de sesión puede desmontar la vista antes de que llegue la confirmación.
     if (disposed && auth.state.status !== 'signedOut' && auth.state.status !== 'unavailable') return;
-    setNotice(result.localSessionClosed ? ACCOUNT_DELETED_NOTICE : ACCOUNT_DELETED_LOCAL_SESSION_FAILED_NOTICE);
+    setNotice(
+      result.localSessionClosed ? ACCOUNT_DELETED_NOTICE : ACCOUNT_DELETED_LOCAL_SESSION_FAILED_NOTICE,
+      result.localSessionClosed ? 'info' : 'warning',
+    );
     if (!disposed) await router.replace(LOGIN_PATH);
   } finally {
     if (deleteDialog === abort) closeDeleteDialog();

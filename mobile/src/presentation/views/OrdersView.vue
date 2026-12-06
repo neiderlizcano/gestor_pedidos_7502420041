@@ -19,7 +19,7 @@ import { countLabel, formatCents } from '../reports/report-messages';
 
 const { usable, signingOut } = useSessionAccess(useAuth());
 const {
-  status, busy, errorMessage, search, selectedState, loaded, visibleItems, clearFilters, load, reset,
+  status, busy, errorMessage, search, selectedState, loaded, visibleItems, matchesLabel, clearFilters, load, reset,
 } = useOrderListViewModel(useOrders());
 const notice = ref<string | null>(null);
 
@@ -82,7 +82,6 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
         <header class="orders-heading">
           <div>
             <h1>Seguimiento de pedidos</h1>
-            <p class="gp-muted">Consulta el estado y las fechas de tus pedidos.</p>
           </div>
           <IonButton color="secondary" :router-link="NEW_ORDER_PATH">
             <IonIcon slot="start" :icon="addOutline" aria-hidden="true" />
@@ -112,9 +111,8 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
         </EmptyState>
 
         <template v-else>
-          <section class="gp-grid metrics" aria-label="Resumen de pedidos cargados">
-            <MetricTile label="Pedidos cargados" :value="loaded.summary.count.toLocaleString('es-CO')" accent />
-            <MetricTile label="Valor cargado" :value="formatCents(loaded.summary.valueCents)" />
+          <section v-if="loaded.summary.count > 0" class="metrics" aria-label="Resumen de pedidos cargados">
+            <MetricTile label="Valor de los pedidos cargados" :value="formatCents(loaded.summary.valueCents)" />
           </section>
 
           <EmptyState v-if="loaded.summary.count === 0" class="gp-panel" :icon="receiptOutline" title="Aún no tienes pedidos">
@@ -132,7 +130,7 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
                 :debounce="0"
                 @ion-input="search = $event.detail.value ?? ''"
               />
-              <p id="order-search-hint" class="search-hint gp-muted">Busca por ID, cliente, proveedor o ciudad.</p>
+              <p id="order-search-hint" class="search-hint gp-muted">Busca por número de pedido, cliente, proveedor o ciudad.</p>
               <div class="state-filters" role="group" aria-label="Filtrar por estado">
                 <button type="button" :aria-pressed="selectedState === null" @click="selectedState = null">Todos</button>
                 <button
@@ -154,11 +152,8 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
               </details>
             </section>
 
-            <p class="result-count gp-muted" role="status">
-              Mostrando {{ countLabel(visibleItems.length) }} · {{ loaded.summary.count.toLocaleString('es-CO') }} en la lista cargada
-            </p>
-            <EmptyState v-if="visibleItems.length === 0" class="gp-panel" :icon="searchOutline" title="Sin coincidencias">
-              <p>Prueba con otra búsqueda o quita el filtro de estado.</p>
+            <p v-if="matchesLabel" class="result-count gp-muted" role="status">{{ matchesLabel }} en los pedidos cargados</p>
+            <EmptyState v-if="visibleItems.length === 0" class="gp-panel" :icon="searchOutline" title="Prueba con otros filtros">
               <template #actions>
                 <IonButton fill="outline" @click="clearFilters">Limpiar búsqueda y filtros</IonButton>
               </template>
@@ -184,11 +179,8 @@ async function refresh(event: RefresherCustomEvent): Promise<void> {
   margin-bottom: var(--gp-space-5);
 }
 h1 { margin: 0; color: var(--gp-ink); font-size: clamp(1.45rem, 3vw, 2.25rem); line-height: 1.2; font-weight: 750; }
-.orders-heading p { margin: var(--gp-space-1) 0 0; }
 .orders-heading ion-button { margin: 0; }
 .metrics {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
-  --gp-grid-gap: var(--gp-space-2);
   margin-bottom: var(--gp-space-4);
 }
 .metrics :deep(.metric) { padding-inline: clamp(.65rem, 2.5vw, var(--gp-space-4)); }
@@ -219,5 +211,5 @@ h1 { margin: 0; color: var(--gp-ink); font-size: clamp(1.45rem, 3vw, 2.25rem); l
 summary { display: list-item; width: fit-content; color: var(--gp-brand); cursor: pointer; font-size: var(--gp-text-s); line-height: 1.4; }
 details[open] summary { margin-bottom: var(--gp-space-2); }
 .result-count { margin: var(--gp-space-4) 0 var(--gp-space-2); font-size: var(--gp-text-s); }
-.order-list { --gp-cell-min: 17rem; margin: 0; padding: 0; list-style: none; }
+.order-list { --gp-cell-min: 17rem; margin: var(--gp-space-3) 0 0; padding: 0; list-style: none; }
 </style>

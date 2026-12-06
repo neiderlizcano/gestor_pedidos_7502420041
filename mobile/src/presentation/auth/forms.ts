@@ -178,13 +178,13 @@ export function useSignOut(auth: AuthUseCases) {
     errorMessage.value = null;
     try {
       const result = await auth.signOut();
-      setNotice(signOutNotice(result.remoteSignOut));
+      setNotice(signOutNotice(result.remoteSignOut), result.remoteSignOut === 'unconfirmed' ? 'warning' : 'info');
       return true;
     } catch (error) {
       // El estado pasa a no disponible y la vista irá al login: el aviso lo acompaña
       const message = signOutErrorMessage(error);
       errorMessage.value = message;
-      setNotice(message);
+      setNotice(message, 'error');
       return false;
     } finally {
       signingOut.value = false;

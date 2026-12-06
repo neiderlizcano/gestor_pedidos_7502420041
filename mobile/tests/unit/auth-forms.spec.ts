@@ -351,14 +351,16 @@ describe('consumidor de avisos (vistas reutilizadas)', () => {
     consumer.enter();
     setNotice('Cerraste sesión.');
     expect(consumer.notice.value).toBe('Cerraste sesión.');
+    expect(consumer.tone.value).toBe('info');
     consumer.leave();
     expect(consumer.notice.value).toBeNull();
 
     // Con la vista inactiva el aviso espera a la próxima entrada
-    setNotice('Otro aviso');
+    setNotice('Otro aviso', 'warning');
     expect(consumer.notice.value).toBeNull();
     consumer.enter();
     expect(consumer.notice.value).toBe('Otro aviso');
+    expect(consumer.tone.value).toBe('warning');
     scope.stop();
   });
 });

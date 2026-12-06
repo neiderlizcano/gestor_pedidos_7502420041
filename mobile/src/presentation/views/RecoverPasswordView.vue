@@ -65,7 +65,7 @@ watch(step, async (current) => {
       <main class="auth-shell">
         <div v-if="misconfigured" class="app-banner app-banner--warning" role="status">
           <IonIcon :icon="alertCircleOutline" aria-hidden="true" />
-          <p>La autenticación no está configurada en esta versión de la app.</p>
+          <p>Esta versión de la app no permite recuperar la contraseña.</p>
         </div>
 
         <!-- Paso 1: correo -->
@@ -111,8 +111,7 @@ watch(step, async (current) => {
               <h1 ref="stepTitle" class="step-title" tabindex="-1">Revisa tu correo</h1>
               <p>{{ RECOVERY_CODE_SENT_MESSAGE }}</p>
               <p class="muted">
-                Enviado a <strong>{{ state.email }}</strong>. Usa el código del correo más reciente y revisa también el
-                correo no deseado.
+                Usa el código del correo más reciente. Si no lo ves, revisa el correo no deseado.
               </p>
               <form novalidate @submit.prevent="submitCode">
                 <IonInput

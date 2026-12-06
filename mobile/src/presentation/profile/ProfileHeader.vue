@@ -13,7 +13,6 @@ const initials = computed(() => props.profile ? profileInitials(props.profile) :
   <header class="profile-header">
     <div class="heading">
       <h1>Mi perfil</h1>
-      <p>Gestiona tu cuenta y preferencias.</p>
     </div>
     <div class="identity">
       <span class="avatar" aria-hidden="true">
@@ -42,9 +41,8 @@ const initials = computed(() => props.profile ? profileInitials(props.profile) :
   background: var(--gp-toolbar);
 }
 .heading { display: grid; gap: var(--gp-space-1); }
-h1, p { margin: 0; }
+h1 { margin: 0; }
 h1 { font-size: var(--gp-text-xl); font-weight: 700; }
-p { font-size: var(--gp-text-m); }
 .identity {
   display: flex;
   flex-wrap: wrap;

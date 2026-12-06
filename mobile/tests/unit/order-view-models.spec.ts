@@ -54,6 +54,22 @@ const fill = (vm: ReturnType<typeof useOrderFormViewModel>, data: OrderData) => 
 };
 
 describe('lista de pedidos', () => {
+  it('muestra coincidencias en singular o plural solo con filtros activos', async () => {
+    const orders = { list: async () => [ORDER, { ...ORDER, id: 72 }] } as OrderUseCases;
+    const vm = useOrderListViewModel(orders);
+    await vm.load();
+    expect(vm.matchesLabel.value).toBeNull();
+    vm.search.value = ' ';
+    expect(vm.matchesLabel.value).toBeNull();
+    vm.selectedState.value = ORDER.estado;
+    expect(vm.matchesLabel.value).toBe('2 coincidencias');
+    vm.search.value = '#7';
+    expect(vm.matchesLabel.value).toBe('1 coincidencia');
+    vm.search.value = 'sin resultados';
+    expect(vm.matchesLabel.value).toBe('0 coincidencias');
+    vm.clearFilters();
+    expect(vm.matchesLabel.value).toBeNull();
+  });
   it('aplica filtros combinados sin modificar los indicadores de los pedidos cargados', async () => {
     const { orders, useCases } = fakeOrders();
     const other = { ...ORDER, id: 72, cliente: 'Otro cliente', valor: '30.10', estado: 'En ruta (histórico)' };

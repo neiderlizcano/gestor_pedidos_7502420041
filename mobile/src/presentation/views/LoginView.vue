@@ -20,7 +20,7 @@ const session = useSessionState(auth);
 const { email, password, submitting, errorMessage, visibleErrors, touched, submit } = useLoginForm(auth);
 
 // Ionic reutiliza esta vista: el aviso se toma cada vez que se entra, no solo al crearla
-const { notice, enter, leave, dismiss } = useNoticeConsumer();
+const { notice, tone, enter, leave, dismiss } = useNoticeConsumer();
 onIonViewWillEnter(enter);
 onIonViewDidLeave(leave);
 const retrying = ref(false);
@@ -68,7 +68,6 @@ async function onSubmit() {
             <circle cx="176" cy="94" r="4" fill="#5cc4b8" />
           </svg>
           <h1>Gestor de Pedidos</h1>
-          <p>Organiza. Gestiona. Simplifica.</p>
         </header>
 
         <div class="login-panel">
@@ -76,8 +75,8 @@ async function onSubmit() {
             <h2>Bienvenido</h2>
             <p class="login-intro">Inicia sesión para continuar.</p>
 
-            <div v-if="notice" class="app-banner app-banner--info" role="status">
-              <IonIcon :icon="informationCircleOutline" aria-hidden="true" />
+            <div v-if="notice" :class="['app-banner', `app-banner--${tone}`]" :role="tone === 'error' ? 'alert' : 'status'">
+              <IonIcon :icon="tone === 'info' ? informationCircleOutline : alertCircleOutline" aria-hidden="true" />
               <p>{{ notice }}</p>
             </div>
 
@@ -170,7 +169,6 @@ async function onSubmit() {
   text-align: center;
 }
 .login-brand h1 { margin: 0; font-size: clamp(1.55rem, 4vw, 2.75rem); font-weight: 750; line-height: 1.12; }
-.login-brand p { margin: 0; color: #e0edfa; font-size: clamp(.925rem, 1.6vw, 1.1rem); line-height: 1.4; }
 .parcel { width: clamp(5.5rem, 20vw, 8rem); max-width: 100%; }
 .parcel-guide { stroke: #94b6d7; }
 .login-panel {

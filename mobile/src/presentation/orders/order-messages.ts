@@ -13,7 +13,7 @@ const COMMON: Record<ApiErrorCode, string> = {
   CONFLICT: 'El servidor rechazó la operación por un conflicto. Actualiza e inténtalo de nuevo.',
   INVALID_DATA: 'El servidor rechazó la solicitud. Actualiza e inténtalo de nuevo.',
   UNAVAILABLE: 'El servidor no está disponible en este momento. Inténtalo de nuevo en unos minutos.',
-  TIMEOUT: 'El servidor tardó demasiado en responder. Si estaba inactivo puede tardar cerca de un minuto en iniciarse; inténtalo de nuevo.',
+  TIMEOUT: 'El servidor tardó demasiado en responder. Inténtalo de nuevo.',
   NETWORK: 'No se pudo conectar con el servidor. Revisa tu conexión.',
   INVALID_RESPONSE: 'El servidor respondió de forma inesperada.',
   SERVER: 'El servidor no pudo completar la operación.',

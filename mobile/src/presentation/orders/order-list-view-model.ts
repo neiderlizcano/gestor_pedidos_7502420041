@@ -23,6 +23,11 @@ export function useOrderListViewModel(orders: OrderUseCases) {
   const selectedState = ref<string | null>(null);
   const loaded = computed(() => describeLoadedOrders(items.value));
   const visibleItems = computed(() => searchOrders(items.value, search.value, selectedState.value));
+  const matchesLabel = computed(() => {
+    if (!search.value.trim() && selectedState.value === null) return null;
+    const count = visibleItems.value.length;
+    return count === 1 ? '1 coincidencia' : `${count.toLocaleString('es-CO')} coincidencias`;
+  });
 
   function clearFilters(): void {
     search.value = '';
@@ -53,5 +58,5 @@ export function useOrderListViewModel(orders: OrderUseCases) {
     clearFilters();
   }
 
-  return { status, items, busy, errorMessage, search, selectedState, loaded, visibleItems, clearFilters, load, reset };
+  return { status, items, busy, errorMessage, search, selectedState, loaded, visibleItems, matchesLabel, clearFilters, load, reset };
 }
